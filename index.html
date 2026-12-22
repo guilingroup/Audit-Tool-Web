@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Audit Tool</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px Arial,sans-serif;color:#1b2333;background:#f4f6f9}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#1f3864;color:#fff;padding:8px 14px}
+header b{font-size:16px;margin-right:12px}
+button,select,input{font:inherit;padding:5px 9px;border:1px solid #b8c0cc;border-radius:5px;background:#fff;color:#1b2333}
+button{cursor:pointer}button.main{background:#2f6fde;border-color:#2f6fde;color:#fff}
+.sp{flex:1}
+main{padding:12px 14px}
+.card{background:#fff;border:1px solid #dde2ea;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.fc{border:1px dashed #9aa6b8;border-radius:6px;min-width:190px;display:flex;flex-direction:column}
+.fc.done{border-style:solid;border-color:#4a9d5b;background:#eef8f0}.fc.bad{border-color:#e0b400;background:#fff8d6}
+.fc button{border:0;background:none;text-align:left;padding:6px 10px 2px}.up{font-size:11px;color:#2f6fde;cursor:pointer;padding:0 10px 4px;align-self:flex-end}
+.files small{display:block;color:#66728a;max-width:230px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.kpi{min-width:120px}.kpi span{display:block;color:#66728a;font-size:11px}.kpi b{font-size:17px}
+nav button{border-radius:6px 6px 0 0;border-bottom:0}nav button.on{background:#1f3864;color:#fff}
+.scroll{overflow:auto;max-height:64vh;border:1px solid #cfd6e0;background:#fff}
+table{border-collapse:separate;border-spacing:0;width:max-content}
+th,td{border-right:1px solid #e2e6ee;border-bottom:1px solid #e2e6ee;padding:4px 6px;white-space:nowrap;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:#1f3864;color:#fff;z-index:2;font-size:12px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.e{cursor:text;max-width:260px;min-width:64px;overflow:hidden;text-overflow:ellipsis}
+th.it{background:#9dc3e6;color:#10233f}th.sa{background:#f8cbad;color:#3d1f0c}
+td.au{background:#ddebf7}td.es{background:#fce4d6}td.ca{background:#e2efda}
+td.ch{background:#f4b183!important;font-weight:bold}td.mi{background:#ffff99!important;box-shadow:inset 0 0 0 2px #e0b400}
+td.note{white-space:normal;min-width:200px;max-width:320px;font-size:12px}
+tr.del td{opacity:.4;text-decoration:line-through}
+.st{position:sticky;background:#fff;z-index:1}th.st{z-index:3;background:#1f3864}
+tfoot td{position:sticky;bottom:0;background:#eef1f6;font-weight:bold}
+td input[type=text]{width:100%;min-width:90px;padding:1px 3px}
+#msg{position:fixed;right:14px;bottom:14px;padding:10px 14px;border-radius:6px;background:#1f3864;color:#fff;display:none;max-width:520px;z-index:9}
+#msg.err{background:#b3261e}
+.legend i{display:inline-block;width:12px;height:12px;border:1px solid #aaa;vertical-align:-2px;margin:0 4px 0 12px}
+h3{margin:4px 0 8px}
+.paste{border:1px dashed #9aa6b8;border-radius:5px;padding:3px 8px;cursor:pointer;color:#66728a;display:inline-block;min-width:150px}
+.paste:focus{outline:2px solid #2f6fde;background:#eaf1fd;color:#1b2333}
+.thumb{height:40px;max-width:90px;object-fit:cover;border:1px solid #9aa6b8;border-radius:4px;cursor:zoom-in;margin-right:5px;vertical-align:middle}
+.eye{padding:0 4px;margin-right:4px}
+#sug{position:fixed;z-index:50;width:560px;max-width:96vw;overflow:auto;background:#fff;border:1px solid #9aa6b8;border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.25)}
+#sug .opt{display:flex;gap:8px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #eef0f4}#sug .opt:hover,#sug .opt.on{background:#dbe7ff}
+#sug .opt b{flex:0 0 210px}#sug .opt span{flex:1}#sug em{font-style:normal;font-weight:700}#sug .none{padding:8px 10px;color:#667}
+#viewer{width:auto;max-width:96vw;max-height:94vh}#viewer img{display:block;max-width:100%;margin:8px 0;border:1px solid #cfd6e0}
+td.pick{cursor:pointer}.pk{color:#2f6fde}
+dialog{border:1px solid #9aa6b8;border-radius:10px;padding:14px 16px;width:min(1100px,94vw)}dialog::backdrop{background:rgba(20,30,50,.45)}
+.card:has(#hpath),label.up{display:none}
+body.busy{cursor:progress}body.busy header::after{content:'Working with Box…';font-size:12px}
+</style></head><body>
+<header>
+  <b>Audit Tool</b>
+  <select id="jobsel"></select>
+  <button id="newjob">+ New job</button>
+  <span class="sp"></span>
+  <button id="save" class="main">💾 Save</button>
+  <button id="histbtn">History</button>
+  <button id="export" class="main">Export Final (.xlsx)</button>
+  <button id="settings">⚙ Settings</button>
+  <button id="quit">⏻ Quit</button>
+</header>
+<main id="main"></main>
+<dialog id="picker"></dialog>
+<dialog id="viewer"></dialog>
+<div id="msg"></div>
+<script>
+"use strict";
+let S={jobs:[],items:[],config:null,cols:[],history:[],history_path:""}, J=null, tab="working", page="job", q="", onlyIssues=false, allCols=false;
+const MAIN=new Set("B C K M N O R U V AD AE AF".split(" "));
+const $=s=>document.querySelector(s);
+const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// the percentage columns, side by side after Client Price
+const RATIOS=[["% Client Price / Builder Cost","V","R","sa"],["% Actual cost / Builder Cost - Audit","AD","N","it"]];
+const after=(c,fn)=>c==="V"?RATIOS.map(fn).join(""):"";
+const ratio=(v,a,b)=>v[a]==null||v[a]===""||!+v[b]?"":pct(v[a]/v[b]);
+const GROUP=c=>c==="M"||c==="N"?"it":["O","R","U","V"].includes(c)?"sa":"";
+const NUM=new Set("K M N O R S U V W X Z AA AB AD AE AF".split(" "));
+const money=x=>x==null||x===""?"":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=x=>x==null?"–":(x*100).toFixed(2)+"%";
+
+function toast(t,err){const m=$("#msg");($("#viewer").open?$("#viewer"):$("#picker").open?$("#picker"):document.body).appendChild(m);m.textContent=t;m.className=err?"err":"";m.style.display="block";
+  clearTimeout(toast.t);toast.t=setTimeout(()=>m.style.display="none",err?8000:3500)}
+
+// requests run one after another so fast typing cannot overwrite itself
+let queue=Promise.resolve();
+function call(action,args={}){
+  const run=async()=>{
+    const r=await fetch("/api/"+action,{method:"POST",headers:{"X-Audit-App":"1","Content-Type":"application/json"},body:JSON.stringify(args)});
+    const d=await r.json(); if(!r.ok) throw new Error(d.error); return d};
+  const p=queue.then(run); queue=p.catch(()=>{}); return p;
+}
+async function act(action,args={}){
+  try{
+    const d=await call(action,{id:J&&J.id,...args});
+    if(d.history){S.history=d.history;S.history_path=d.history_path} if(d.jobs)S.jobs=d.jobs; if(d.items)S.items=d.items; if(d.config)S.config=d.config;
+    if(d.job)J=d.job; render(); if(d.message)toast(d.message); return d;
+  }catch(e){toast(e.message,true);render()}
+}
+function keepScroll(fn){
+  const boxes=[...document.querySelectorAll(".scroll")].map(b=>[b.scrollLeft,b.scrollTop]), y=window.scrollY;
+  fn();
+  document.querySelectorAll(".scroll").forEach((b,i)=>{if(boxes[i]){b.scrollLeft=boxes[i][0];b.scrollTop=boxes[i][1]}});
+  window.scrollTo(0,y);
+}
+function render(){keepScroll(()=>{
+  $("#jobsel").innerHTML=`<option value="">— choose a job —</option>`+S.jobs.map(j=>
+    `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}</option>`).join("");
+  $("#export").disabled=!J; $("#save").disabled=!J;
+  $("#histbtn").textContent=page==="history"?"← Back to job":"History";
+  $("#settings").textContent=page==="settings"?"← Back to job":"⚙ Settings";
+  if(page==="settings") return renderSettings();
+  if(page==="history") return renderHistory();
+  if(!J){$("#main").innerHTML=`<div class="card"><h3>Start</h3>Click <b>+ New job</b>, enter the job code (for example GC268058), then add the files for that job.</div>`;return}
+  renderJob();
+})}
+
+const KINDS=[["estimate","1. Estimate Report"],["change_orders","2. Change Orders"],["drilldown","3. Transaction drilldown"],["schedule","4. Schedule (optional)"],["pl","5. P&L (optional)"]];
+function renderJob(){
+  const s=J.summary;
+  const miss=J.rows.reduce((n,r)=>n+r.missing.length,0);
+  $("#main").innerHTML=`
+  <div class="card row">
+    <label>Job code <input data-job="code" value="${esc(J.code)}"></label>
+    <label>Name <input data-job="name" value="${esc(J.name)}" size="30"></label>
+    <span class="sp"></span><button data-do="deljob">Delete job</button>
+  </div>
+  <div class="card row files">${KINDS.map(([k,l])=>{const p=J.paths[k],bad=p&&p.state!=="ok";return `<div class="fc ${J.files[k]?"done":""} ${bad?"bad":""}">
+      <button data-browse="${k}" title="${esc(p?p.path:"")}">${l}<small>${esc(J.files[k]||"click to choose file")}${bad?` – ${p.state} on disk`:""}</small></button>
+      <label class="up" title="Load without remembering the path">upload<input type="file" accept=".xls,.xlsx" data-file="${k}" hidden></label></div>`}).join("")}
+    <button data-do="reload" title="Read the files again from their saved paths">↻ Reload files</button></div>
+  <div class="card row">
+    ${[["Audit cost (Cost)",money(J.totals.AF)],["Client price",money(J.totals.V)],["Sale man",pct(s.sale_man)],["Final",pct(s.final)],
+       ["Gross profit",money(s.gross)||"enter P&L"],["% Gross",pct(s.gross_pct)],["Net profit",money(s.net)||"enter P&L"]].map(([a,b])=>`<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join("")}
+    <label class="kpi"><span>Commission rate % (${s.rate_override==null?"auto":"typed by you"})</span>
+      <input data-job="rate_override" size="6" value="${s.rate==null?"":+(s.rate*100).toFixed(2)}"></label>
+    <input data-job="note" placeholder="Summary note" value="${esc(J.note)}" style="flex:1;min-width:220px">
+  </div>
+  <nav>${[["working",`Working${miss?` (${miss} to fill)`:""}`],["co","Change orders"],["labor","Direct labor"],["mat","Materials"],["pl","P&L"]].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?"on":""}">${l}</button>`).join(" ")}</nav>
+  <div class="card">${({working,co,labor,mat,pl})[tab]()}</div>`;
+}
+const STICK={B:[30,180],C:[210,220]};
+function working(){
+  const cols=S.cols.filter(([c])=>allCols||MAIN.has(c));
+  const shown=J.rows.filter(r=>(!q||(r.v.B+" "+r.v.C).toLowerCase().includes(q.toLowerCase()))&&(!onlyIssues||r.missing.length||r.note||Math.abs((r.v.N||0)-(r.v.R||0))>0.005));
+  const st=c=>STICK[c]?`style="left:${STICK[c][0]}px;min-width:${STICK[c][1]}px;max-width:${STICK[c][1]}px;white-space:normal" `:"";
+  const head=cols.map(([c,l])=>`<th class="${STICK[c]?"st":""} ${GROUP(c)}" ${st(c)}>${esc(l)}</th>`+after(c,x=>`<th class="${x[3]}">${x[0]}</th>`)).join("");
+  const body=shown.map(r=>`<tr class="${r.deleted?"del":""}">
+    <td class="st" style="left:0;min-width:30px"><button data-line="${r.id}" data-do="${r.deleted?"restore":"delline"}" title="${r.deleted?"Restore":"Remove line"}" style="padding:0 4px">${r.deleted?"↺":"✕"}</button></td>
+    ${cols.map(([c])=>{const v=r.v[c];const cls=["e",NUM.has(c)?"n":"",STICK[c]?"st":"",c==="M"||c==="N"?"au":"",GROUP(c)==="sa"?"es":"",c==="AE"||c==="AF"?"ca":"",r.edited.includes(c)?"ch":"",r.missing.includes(c)?"mi":""].join(" ");
+      const pick=c==="AD"&&!r.deleted&&r.src!=="add"&&J.materials.length;
+      const shot=c==="AD"?eye(Object.keys(r.picked)):"";
+      return `<td class="${cls}${pick?" pick":""}" ${st(c)}data-line="${r.id}" data-col="${c}" title="${esc(v)}">${shot}${NUM.has(c)?money(v):esc(v)}${pick?' <span class="pk">▾</span>':""}</td>`+after(c,x=>`<td class="n ${x[3]==="it"?"au":"es"}">${ratio(r.v,x[1],x[2])}</td>`)}).join("")}
+    <td class="note">${esc(r.note)}${(r.edited.length||r.chosen||Object.keys(r.picked).length)&&r.src!=="manual"?` <button data-line="${r.id}" data-do="reset" style="padding:0 5px">undo</button>`:""}</td>
+    <td><input type="text" data-line="${r.id}" data-memo value="${esc(r.memo)}" style="min-width:180px"></td></tr>`).join("");
+  const foot=cols.map(([c])=>`<td class="n ${STICK[c]?"st":""}" ${st(c)}>${c in J.totals?money(J.totals[c]):c==="C"?"TOTAL":""}</td>`+after(c,x=>`<td class="n">${ratio(J.totals,x[1],x[2])}</td>`)).join("");
+  return `<div class="row" style="margin-bottom:8px">
+    <input id="q" placeholder="Search code or title" value="${esc(q)}">
+    <label><input type="checkbox" id="issues" ${onlyIssues?"checked":""}> Only missing / changed / price difference</label>
+    <label><input type="checkbox" id="allcols" ${allCols?"checked":""}> All columns</label>
+    <button data-do="addline">+ Add line</button><button data-do="refresh">Update unit cost from Settings</button>
+    <span class="legend"><i style="background:#ffff99"></i>to fill<i style="background:#f4b183"></i>changed<i style="background:#9dc3e6"></i>(Item cost)<i style="background:#f8cbad"></i>(Saler)</span>
+    <span>Click a cell to edit. Empty = back to automatic.</span></div>
+  <div class="scroll"><table><thead><tr><th class="st" style="left:0"></th>${head}<th>Note (automatic)</th><th>My note</th></tr></thead>
+  <tbody>${body}</tbody><tfoot><tr><td class="st" style="left:0"></td>${foot}<td></td><td></td></tr></tfoot></table></div>`;
+}
+const table=(heads,rows)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+function co(){
+  if(!J.cos.length) return "No change orders yet. Add the Change Orders file (only lines of this job code are read).";
+  return table(["Use","CO ID","Title","Status","Builder cost","Total price (used)"],J.cos.map((c,i)=>`<tr><td><input type="checkbox" data-co="${i}" ${c.include?"checked":""}></td><td>${esc(c.co_id)}</td><td>${esc(c.title)}</td><td>${esc(c.status)}</td><td class="n">${money(c.builder)}</td><td class="n">${money(c.total)}</td></tr>`).join(""));
+}
+function labor(){
+  const cell=(p,f)=>`<td><input type="text" size="8" data-lab="${esc(p.key)}" data-f="${f}" value="${p[f]}" style="${p.edited.includes(f)?"background:#f4b183":""}"></td>`;
+  const total=J.labor.filter(p=>p.include).reduce((a,p)=>a+p.add,0);
+  return `<p>Add = Days × Rate × ${S.config.hours_per_day}h − Paid (from drilldown 50200). <b>Direct Labor Add: ${money(total)}</b></p>`+
+  table(["Count","Schedule name","Payroll name","Days","Rate/h","Actual","Paid","Add"],J.labor.map(p=>`<tr><td><input type="checkbox" data-lab="${esc(p.key)}" data-f="include" ${p.include?"checked":""}></td><td>${esc(p.schedule)}</td><td>${esc(p.payroll)}</td>${cell(p,"days")}${cell(p,"rate")}<td class="n">${money(p.actual)}</td>${cell(p,"paid")}<td class="n">${money(p.add)}</td></tr>`).join(""))+
+  `<p>No Schedule file? Type the days here: <input id="s_name" placeholder="Name (as in Schedule)"> <input id="s_days" placeholder="Days" size="6"> <button data-do="sched">Add</button></p>`;
+}
+const acct=t=>String(t.account||t.code).split(":").pop();
+function mat(){
+  const rows=J.materials;
+  if(!rows.length) return "No material transactions yet. Add the Transaction drilldown file.";
+  const total=rows.filter(t=>t.include&&t.code==="50400").reduce((a,t)=>a+t.remaining,0);
+  const names=t=>Object.entries(t.rows).map(([id,a])=>{const r=J.rows.find(x=>x.id===id);return esc(r.v.C||r.v.B)+" ("+money(a)+")"}).join("<br>");
+  return `<p>To give an invoice to a row, click that row's <b>Actual cost</b> cell in Working. What is left of a <b>50400</b> invoice goes to <b>Material other cost</b>, unless you untick it here. Other accounts count only when you give them to a row. Payroll lines (50200) are listed at the bottom and are counted in <b>Direct labor</b>. <b>Material other cost: ${money(total)}</b></p>`+
+  table(["In other cost","Account","Date","Num","Vendor","Description","Amount","Assigned","Remaining","Assigned to","Picture"],rows.map(t=>`<tr><td>${t.code==="50400"?`<input type="checkbox" data-cogs="${t.index}" ${t.include?"checked":""}>`:"–"}</td><td>${esc(acct(t))}</td><td>${esc(t.date)}</td><td>${esc(t.num)}</td><td>${esc(t.name)}</td><td>${esc(t.desc)}</td><td class="n">${money(t.amount)}</td><td class="n">${money(t.assigned)}</td><td class="n"><b>${money(t.remaining)}</b></td><td>${names(t)}</td><td>${thumbs(t)}<div class="paste" tabindex="0" data-paste="${esc(t.key)}">Click here, then Ctrl+V</div></td></tr>`).join("")+
+    J.payroll.map(t=>`<tr style="color:#667"><td>–</td><td>${esc(acct(t))}</td><td>${esc(t.date)}</td><td>${esc(t.num)}</td><td>${esc(t.name)}</td><td>${esc(t.desc)}</td><td class="n">${money(t.amount)}</td><td></td><td></td><td>Counted in Direct labor</td><td></td></tr>`).join("")+
+    `<tr><td colspan="6"><b>Total of the drilldown file (${rows.length+J.payroll.length} lines)</b></td><td class="n"><b>${money([...rows,...J.payroll].reduce((a,t)=>a+t.amount,0))}</b></td><td colspan="4"></td></tr>`);
+}
+
+const thumbs=m=>m.pics.map(p=>`<img class="thumb" src="${picURL(p)}" data-view="${esc(m.key)}" title="Click to view">`).join("");
+const eye=keys=>{const k=keys.filter(k=>J.materials.some(m=>m.key===k&&m.pics.length));
+  return k.length?`<button class="eye" data-view="${esc(k.join("\n"))}" title="View picture">🖼</button>`:""};
+
+/* ---------- screenshots ---------- */
+function openViewer(keys){
+  const list=J.materials.filter(m=>keys.includes(m.key)&&m.pics.length), v=$("#viewer");
+  if(!list.length){v.close();return}
+  v.dataset.keys=keys.join("\n");
+  v.innerHTML=`<div class="row"><span class="sp"></span><button id="vclose">Close</button></div>`+list.map(m=>`<h3>${esc(m.date)} – ${esc(m.name)} ${esc(m.num)} – ${money(m.amount)}</h3>`+
+    m.pics.map((p,i)=>`<div>${esc(m.pic_files[i]||"Kept inside the tool only (no file path)")}</div><img src="${picURL(p)}"><button data-unpic="${p}" data-key="${esc(m.key)}">Delete this picture</button>`).join("")).join("");
+  if(!v.open)v.showModal();
+}
+document.addEventListener("paste",async e=>{
+  const box=document.activeElement&&document.activeElement.closest(".paste"); if(!box)return;
+  e.preventDefault();
+  const item=[...e.clipboardData.items].find(i=>i.type.startsWith("image/"));
+  if(!item)return toast("The clipboard has no picture. Take a screenshot (Windows + Shift + S) first.",true);
+  const key=box.dataset.paste;
+  await act("pic_add",{key,data:b64(await item.getAsFile().arrayBuffer())});
+  const again=[...document.querySelectorAll(".paste")].find(x=>x.dataset.paste===key); if(again)again.focus({preventScroll:true});
+});
+
+/* ---------- pick invoices for one row ---------- */
+function openPicker(line){
+  const r=J.rows.find(x=>x.id===line);
+  const list=J.materials.map(m=>({m,mine:r.picked[m.key],free:Math.round((m.remaining+(r.picked[m.key]||0))*100)/100}))
+    .filter(x=>x.mine!=null||x.free!==0);
+  const dlg=$("#picker");
+  dlg.dataset.line=line;
+  document.body.appendChild($("#msg"));
+  dlg.innerHTML=`<h3>Actual cost – ${esc(r.v.B||"")} ${esc(r.v.C||"")}</h3>
+    <input id="pq" placeholder="Search vendor, number, description" size="40">
+    <div class="scroll" style="max-height:52vh;margin:8px 0"><table><thead><tr><th></th><th>Date</th><th>Vendor</th><th>Num</th><th>Description</th><th>Available</th><th>Use amount</th><th>Left after</th></tr></thead><tbody>
+    ${list.map(({m,mine,free})=>`<tr data-key="${esc(m.key)}" data-free="${free}"><td><input type="checkbox" class="on" ${mine!=null?"checked":""}></td><td>${esc(m.date)}</td><td>${eye([m.key])}${esc(m.name)}${m.code==="50400"?"":` <small>(${esc(acct(m))})</small>`}</td><td>${esc(m.num)}</td><td style="white-space:normal;max-width:260px">${esc(m.desc)}</td><td class="n">${money(free)}</td><td><input type="text" class="amt" size="10" value="${mine??""}" style="text-align:right"></td><td class="n left"></td></tr>`).join("")||`<tr><td colspan="8">Nothing left to assign.</td></tr>`}
+    </tbody></table></div>
+    <p><b>Selected: <span id="psum"></span></b></p>
+    <p>Or type an amount that is not from an invoice (replaces the selection): <input id="ptyped" size="12" value="${r.edited.includes("AD")?r.v.AD:""}"></p>
+    <div class="row"><span class="sp"></span><button id="pcancel">Cancel</button><button id="psave" class="main">Save</button></div>`;
+  pickerSums(); dlg.showModal();
+}
+function pickerSums(){
+  let sum=0;
+  document.querySelectorAll("#picker tr[data-key]").forEach(tr=>{
+    const used=tr.querySelector(".on").checked?parseFloat(tr.querySelector(".amt").value.replace(/[$,]/g,""))||0:0;
+    const left=Math.round((+tr.dataset.free-used)*100)/100, over=left*+tr.dataset.free<0;
+    sum+=used; const c=tr.querySelector(".left"); c.textContent=money(left); c.style.color=over?"#b3261e":"";
+  });
+  $("#psum").textContent=money(sum);
+}
+function pickerEvent(t){
+  const tr=t.closest("tr[data-key]"); if(!tr)return;
+  const on=tr.querySelector(".on"), amt=tr.querySelector(".amt");
+  if(t===on) amt.value=on.checked?tr.dataset.free:""; else on.checked=amt.value.trim()!=="";
+  $("#ptyped").value=""; pickerSums();
+}
+async function savePicker(){
+  const dlg=$("#picker"), picks={};
+  dlg.querySelectorAll("tr[data-key]").forEach(tr=>{if(tr.querySelector(".on").checked)picks[tr.dataset.key]=tr.querySelector(".amt").value});
+  try{const d=await call("alloc",{id:J.id,line:dlg.dataset.line,picks,typed:$("#ptyped").value});J=d.job;dlg.close();render()}
+  catch(e){toast(e.message,true)}
+}
+function pl(){
+  const p=J.pl;
+  const block=(sec,title,total)=>`<tr><td colspan="2"><b>${title}</b></td></tr>`+p[sec].map(x=>`<tr><td>${esc(x.label)}</td><td><input type="text" data-pl="${sec}" data-label="${esc(x.label)}" value="${x.value??""}" placeholder="type amount" style="text-align:right;${x.edited?"background:#f4b183":x.value==null?"background:#ffff99":""}" ${x.label==="Other COGS accounts"?"disabled":""}></td></tr>`).join("")+`<tr><td><b>Total ${title}</b></td><td class="n"><b>${money(total)}</b></td></tr>`;
+  return table(["Item","Amount"],block("income","Income",p.total_income)+block("cogs","Cost of Goods Sold",p.total_cogs)+block("expense","Expenses",p.total_expense)+
+    `<tr><td><b>Gross Profit</b></td><td class="n"><b>${money(p.gross)}</b></td></tr><tr><td><b>Net Income</b></td><td class="n"><b>${money(p.net)}</b></td></tr>`)+
+  `<p>Add a line: <select id="pl_sec"><option value="income">Income</option><option value="expense">Expense</option></select> <input id="pl_label" placeholder="Name"> <input id="pl_value" placeholder="Amount" size="10"> <button data-do="pladd">Add</button></p>`;
+}
+
+/* ---------- history ---------- */
+let onlyThis=false;
+function renderHistory(){
+  const list=S.history.filter(v=>!onlyThis||(J&&v.job_uid===J.uid));
+  $("#main").innerHTML=`
+  <div class="card"><h3>History file</h3>
+    <div class="row"><input id="hpath" value="${esc(S.history_path)}" style="flex:1"><button data-do="hbrowse">Browse…</button><button data-do="hset">Use this file</button></div>
+    <p>Every <b>Save</b> writes the whole history into this file. It keeps all your changes and the paths of the Excel files.</p>
+    <div class="row"><button data-do="hexport">Export all history</button><button data-do="hexportjob" ${J?"":"disabled"}>Export this job only</button>
+      <label>Import history: <input type="file" id="himport" accept=".json"></label>
+      <label><input type="checkbox" id="hsettings"> also take cost items, employees and commission from that file (replaces mine)</label></div></div>
+  <div class="card"><h3>Saved versions</h3><label><input type="checkbox" id="honly" ${onlyThis?"checked":""} ${J?"":"disabled"}> Only the job that is open</label>
+    ${table(["Saved","Job","Name","Note","Audit cost","Client price","Actual cost",""],list.map(v=>`<tr><td>${esc(v.saved.replace("T"," "))}</td><td>${esc(v.code)}</td><td>${esc(v.name)}</td><td>${esc(v.label)}</td><td class="n">${money(v.totals.cost)}</td><td class="n">${money(v.totals.price)}</td><td class="n">${money(v.totals.actual)}</td><td><button class="main" data-do="hopen" data-uid="${v.uid}">Open</button> <button data-do="hdel" data-uid="${v.uid}">Delete</button></td></tr>`).join("")||`<tr><td colspan="8">Nothing saved yet. Open a job and click Save.</td></tr>`)}</div>`;
+}
+async function browse(mode){const r=await call("pick",{mode});if(r.unavailable)toast("The file window could not open. Use the small 'upload' link instead.",true);return r.path}
+
+/* ---------- settings ---------- */
+let iq="", stab="people";
+const IF=[["code","Cost Code",34],["title","Title",44],["cost_type","Cost Type",12],["unit","Unit",5],["cost","Builder Cost",10],["description","Description",50]];
+function renderSettings(){
+  const c=S.config;
+  const list=S.items.filter(i=>!iq||(i.code+" "+i.title).toLowerCase().includes(iq.toLowerCase()));
+  const itemRow=i=>`<tr data-item="${i.id||""}">${IF.map(([k,,w])=>`<td><input type="text" size="${w}" data-k="${k}" value="${esc(i[k]??"")}"></td>`).join("")}<td>${i.id?`<button data-do="delitem">Delete</button>`:`<button class="main" data-do="additem">Add</button>`}</td></tr>`;
+  const tabs=[["people","Employees & rates"],["comm","Commission"],["items",`Cost items (${S.items.length})`],["backup","Backup"]];
+  const body={
+  people:()=>`<p>Tick = counted in Direct Labor Add by default. New names found in a Schedule file are added here automatically.
+      A rate change applies to every job, except where you typed a rate inside the job.</p>
+    <table><thead><tr><th>Count</th><th>Name in Schedule</th><th>Name in payroll</th><th>Rate / hour</th><th></th></tr></thead><tbody>
+    ${c.people.map((p,i)=>`<tr data-p="${i}"><td><input type="checkbox" data-k="include" ${p.include?"checked":""}></td><td><input type="text" data-k="schedule" value="${esc(p.schedule)}" size="28"></td><td><input type="text" data-k="payroll" value="${esc(p.payroll)}" size="28"></td><td><input type="text" data-k="rate" size="8" value="${p.rate}" style="${p.rate?"":"background:#ffff99"}"></td><td><button data-do="delp">Delete</button></td></tr>`).join("")}
+    </tbody></table><p><button data-do="addp">+ Add employee</button> &nbsp; Hours per day <input id="hpd" size="4" value="${c.hours_per_day}"></p>`,
+  comm:()=>`<table><thead><tr><th>From (%)</th><th>Commission rate (%)</th><th></th></tr></thead><tbody>
+    ${c.tiers.map((t,i)=>`<tr data-t="${i}"><td><input type="text" data-k="0" size="8" value="${+(t[0]*100).toFixed(2)}"></td><td><input type="text" data-k="1" size="8" value="${+(t[1]*100).toFixed(2)}"></td><td><button data-do="delt">Delete</button></td></tr>`).join("")}
+    </tbody></table><p><button data-do="addt">+ Add level</button> &nbsp; Below the lowest level the rate is 0%.</p>
+    <p>The table is applied to <select id="basis"><option value="final" ${c.tier_basis!=="sale"?"selected":""}>Final (Client price ÷ audit Cost)</option><option value="sale" ${c.tier_basis==="sale"?"selected":""}>Sale man (Client price ÷ Builder Cost)</option></select></p>`,
+  items:()=>`<input id="iq" placeholder="Search code or title" value="${esc(iq)}" size="40"> Changes save when you leave the box.
+    ${table([...IF.map(f=>f[1]),""],itemRow({})+list.map(itemRow).join(""))}`,
+  backup:()=>`<div class="row"><button data-do="backup">Export backup</button><label>Restore: <input type="file" id="restore" accept=".json"></label></div>`};
+  $("#main").innerHTML=`<nav>${tabs.map(([k,l])=>`<button data-stab="${k}" class="${stab===k?"on":""}">${l}</button>`).join(" ")}</nav>
+    <div class="card">${body[stab]()}</div>`;
+}
+function saveConfig(){act("config_save",{config:S.config})}
+function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)};
+
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("button,td.e,img.thumb"); if(!t)return;
+  if(t.dataset.view!=null)return openViewer(t.dataset.view.split("\n"));
+  if(t.id==="vclose")return $("#viewer").close();
+  if(t.dataset.unpic){if(!confirm("Delete this picture from the job? An image file already saved in your folder stays there."))return;
+    const keys=$("#viewer").dataset.keys.split("\n");await act("pic_remove",{key:t.dataset.key,pic:t.dataset.unpic});return openViewer(keys)}
+  if(t.matches("td.pick")) return openPicker(t.dataset.line);
+  if(t.matches("td.e")) return editCell(t);
+  if(t.id==="pcancel")return $("#picker").close();
+  if(t.id==="psave")return savePicker();
+  if(t.dataset.stab){stab=t.dataset.stab;return render()}
+  if(t.dataset.tab){tab=t.dataset.tab;return render()}
+  if(t.id==="newjob"){const code=prompt("Job code (e.g. GC268058):"); if(!code)return; const name=prompt("Job name (optional):")||""; page="job";tab="working";return act("job_new",{code,name})}
+  if(t.id==="settings"){page=page==="settings"?"job":"settings";return render()}
+  if(t.id==="histbtn"){page=page==="history"?"job":"history";return render()}
+  if(t.id==="save"){const label=prompt("Note for this version (optional):","");if(label===null)return;return act("save",{label})}
+  if(t.dataset.browse){const kind=t.dataset.browse,path=await browse("excel");if(path)act("load_path",{kind,path});return}
+  if(t.id==="quit"){await call("quit");document.body.innerHTML="<p style='padding:30px'>Audit Tool closed. You can close this tab.</p>";return}
+  if(t.id==="export"){const d=await act("export");if(d){download(d.filename,new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))]));toast("Saved "+d.filename+" to your Downloads folder")}return}
+  const d=t.dataset.do, line=t.dataset.line;
+  if(d==="delline"||d==="restore")act("line_delete",{line});
+  if(d==="reset")act("line_reset",{line});
+  if(d==="addline"){q="";onlyIssues=false;await act("line_add");const b=document.querySelector(".scroll");b.scrollTop=b.scrollHeight}
+  if(d==="refresh")act("refresh_prices");
+  if(d==="deljob"&&confirm(`Delete the audit of ${J.code} (all edits)? Only audit_job.json goes to the Box trash; the job folder and files stay.`)){const r=await call("job_delete",{id:J.id});S.jobs=r.jobs;J=null;render()}
+  if(d==="sched")act("schedule_add",{assigned:$("#s_name").value,days:$("#s_days").value});
+  if(d==="pladd")act("pl",{section:$("#pl_sec").value,label:$("#pl_label").value,value:$("#pl_value").value});
+  if(d==="additem"){const item={};t.closest("tr").querySelectorAll("[data-k]").forEach(i=>item[i.dataset.k]=i.value);item.cost=item.cost.replace(/[$,]/g,"");act("item_save",{item})}
+  if(d==="delitem"){const id=+t.closest("tr").dataset.item,it=S.items.find(i=>i.id===id);if(confirm(`Delete cost item "${it.title}"?`))act("item_delete",{id})}
+  if(d==="addp"){S.config.people.push({payroll:"",schedule:"",rate:0,include:true});render()}
+  if(d==="delp"){S.config.people.splice(+t.closest("tr").dataset.p,1);saveConfig()}
+  if(d==="reload")act("reload");
+  if(d==="hbrowse"){const p=await browse("history");if(p)$("#hpath").value=p}
+  if(d==="hset")act("history_path",{path:$("#hpath").value});
+  if(d==="hexport"||d==="hexportjob"){const r=await call("history_export",{job_uid:d==="hexportjob"?(J.uid||"none"):null});
+    if(!r.versions.length)return toast("No saved version yet. Click Save first.",true);
+    download(d==="hexport"?"audit_history.json":`history_${J.code}.json`,new Blob([JSON.stringify(r)],{type:"application/json"}))}
+  if(d==="hopen"){page="job";tab="working";act("history_open",{uid:t.dataset.uid})}
+  if(d==="hdel"&&confirm("Delete this saved version?"))act("history_delete",{uid:t.dataset.uid});
+  if(d==="addt"){S.config.tiers.push([0,0]);render()}
+  if(d==="delt"){S.config.tiers.splice(+t.closest("tr").dataset.t,1);saveConfig()}
+  if(d==="backup"){const r=await call("backup");download("audit_backup.json",new Blob([JSON.stringify(r)],{type:"application/json"}))}
+});
+function editCell(td){
+  if(td.querySelector("input"))return;
+  const {line,col}=td.dataset, row=J.rows.find(r=>r.id===line); if(row.deleted)return;
+  const old=row.v[col]??"";
+  const i=document.createElement("input");i.type="text";i.value=old;td.textContent="";td.appendChild(i);i.focus();i.select();
+  let done=false;
+  const finish=save=>{if(done)return;done=true;
+    if(save&&i.value!==String(old))act("cell",{line,col,value:i.value});else td.textContent=NUM.has(col)?money(row.v[col]):row.v[col]??""};
+  i.onblur=()=>{closeSuggest();finish(true)};
+  i.onkeydown=ev=>{if(ev.key==="Enter")finish(true);if(ev.key==="Escape"){closeSuggest();finish(false)}};
+  if((col==="B"||col==="C")&&(row.src==="est"||row.src==="manual"))
+    suggest(i,row,id=>{done=true;closeSuggest();act("choose_item",{line,item:id})});
+}
+// ----- list of related cost items under the Cost Code / Title box
+let sug=null;
+const words=s=>String(s??"").toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>1&&!["and","the","with","to","for","of","or","at","see","per","no","by","in","on"].includes(w));
+const num4=s=>(String(s??"").match(/^\s*(\d+)/)||[])[1]||"";
+function closeSuggest(){if(sug){sug.remove();sug=null;window.removeEventListener("scroll",placeSuggest,true)}}
+function placeSuggest(){
+  if(!sug)return; const b=sug.input.getBoundingClientRect(), below=innerHeight-b.bottom-10, up=below<220&&b.top>below;
+  Object.assign(sug.style,{left:Math.max(8,Math.min(b.left,innerWidth-sug.offsetWidth-8))+"px",maxHeight:Math.min(340,up?b.top-10:below)+"px",
+    top:up?"auto":b.bottom+2+"px",bottom:up?innerHeight-b.top+2+"px":"auto"});
+}
+function related(row,typed){
+  const num=num4(row.v.B), own=new Set([...words(row.v.C),...words(row.v.B)]);
+  const tokens=String(typed??"").toLowerCase().split(/\s+/).filter(t=>t&&t!=="-");
+  return S.items.map(it=>{
+    const hay=`${it.code} ${it.title} ${it.description||""}`.toLowerCase(), n=num4(it.code);
+    if(typed!=null&&!tokens.every(t=>hay.includes(t)))return null;
+    let score=words(`${it.code} ${it.title}`).filter(w=>own.has(w)&&!/^\d+$/.test(w)).length*2;
+    if(typed==null){
+      if(num&&+num&&n===num)score+=20; else if(num.length===4&&n.slice(0,2)===num.slice(0,2))score+=3;
+    }else if(tokens.length&&it.code.toLowerCase().startsWith(tokens[0]))score+=20;
+    return typed==null&&!score?null:{it,score};
+  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.it.code.localeCompare(b.it.code)).map(x=>x.it);
+}
+function suggest(input,row,choose){
+  closeSuggest();
+  sug=document.createElement("div");sug.id="sug";sug.input=input;document.body.appendChild(sug);
+  let list=[],at=-1;
+  const draw=typed=>{
+    list=related(row,typed);at=-1;
+    sug.innerHTML=list.slice(0,60).map((it,n)=>`<div class="opt" data-n="${n}"><b>${esc(it.code)}</b> <span>${esc(it.title)}</span><em>${money(it.cost)}</em></div>`).join("")
+      ||`<div class="none">No matching cost item. Type another word, or add it in Settings.</div>`;
+    if(list.length>60)sug.innerHTML+=`<div class="none">${list.length-60} more – type to narrow down.</div>`;
+    sug.scrollTop=0;placeSuggest();
+  };
+  sug.onmousedown=e=>{e.preventDefault();const o=e.target.closest(".opt");if(o)choose(list[+o.dataset.n].id)};
+  input.addEventListener("input",()=>draw(input.value));
+  const base=input.onkeydown;
+  input.onkeydown=e=>{
+    const opts=sug?sug.querySelectorAll(".opt"):[];
+    if((e.key==="ArrowDown"||e.key==="ArrowUp")&&opts.length){
+      e.preventDefault();at=(at+(e.key==="ArrowDown"?1:at<0?0:-1)+opts.length)%opts.length;
+      opts.forEach((o,n)=>o.classList.toggle("on",n===at));opts[at].scrollIntoView({block:"nearest"});return}
+    if(e.key==="Enter"&&at>=0&&sug){e.preventDefault();return choose(list[at].id)}
+    base(e);
+  };
+  window.addEventListener("scroll",placeSuggest,true);
+  draw(null);
+}
+document.addEventListener("input",e=>{
+  if(e.target.closest("#picker")){
+    if(e.target.id==="pq"){const v=e.target.value.toLowerCase();document.querySelectorAll("#picker tr[data-key]").forEach(tr=>tr.hidden=!tr.textContent.toLowerCase().includes(v))}
+    else if(e.target.id!=="ptyped")pickerEvent(e.target);
+    return}
+  if(e.target.id==="q"||e.target.id==="iq"){
+    const id=e.target.id,pos=e.target.selectionStart; if(id==="q")q=e.target.value;else iq=e.target.value;
+    render();const n=$("#"+id);n.focus();n.setSelectionRange(pos,pos)}
+});
+document.addEventListener("change",async e=>{
+  const t=e.target,d=t.dataset;
+  if(t.closest("#picker"))return;
+  if(t.id==="honly"){onlyThis=t.checked;return render()}
+  if(t.id==="hsettings")return;
+  if(t.id==="himport"){const f=t.files[0];if(!f)return;const settings=$("#hsettings").checked;
+    try{act("history_import",{data:JSON.parse(await f.text()),settings})}catch(err){toast("This is not a history file.",true)}return}
+  if(t.id==="jobsel"){page="job";if(t.value)act("job_open",{id:+t.value});else{J=null;render()}return}
+  if(t.id==="allcols"){allCols=t.checked;return render()}
+  if(t.id==="issues"){onlyIssues=t.checked;return render()}
+  if(d.job)return act("job_update",{[d.job]:t.value});
+  if(d.file){const f=t.files[0];if(f)act("upload",{kind:d.file,filename:f.name,data:b64(await f.arrayBuffer())});return}
+  if("memo" in d)return act("cell",{line:d.line,col:"memo",value:t.value});
+  if(d.co)return act("co_toggle",{index:+d.co,include:t.checked});
+  if(d.cogs)return act("cogs_toggle",{index:+d.cogs,include:t.checked});
+  if(d.lab)return act("labor",{key:d.lab,field:d.f,value:d.f==="include"?t.checked:t.value});
+  if(d.pl)return act("pl",{section:d.pl,label:d.label,value:t.value});
+  if(t.id==="restore"){const f=t.files[0];if(f&&confirm("This replaces the shared cost items and settings for EVERYONE and adds the jobs that are not in Box yet. Continue?")){J=null;act("restore",{id:null,backup:JSON.parse(await f.text())})}return}
+  const itemTr=t.closest("tr[data-item]");
+  if(itemTr&&itemTr.dataset.item){const item={...S.items.find(i=>i.id===+itemTr.dataset.item)};item[d.k]=d.k==="cost"?t.value.replace(/[$,]/g,""):t.value;
+    try{const r=await call("item_save",{item});S.items=r.items;toast("Saved")}catch(err){toast(err.message,true)}return}
+  const p=t.closest("tr[data-p]");
+  if(p){S.config.people[+p.dataset.p][d.k]=t.type==="checkbox"?t.checked:t.value;return saveConfig()}
+  const tr=t.closest("tr[data-t]");
+  if(tr){S.config.tiers[+tr.dataset.t][+d.k]=(parseFloat(t.value)||0)/100;return saveConfig()}
+  if(t.id==="hpd"){S.config.hours_per_day=parseFloat(t.value)||8;return saveConfig()}
+  if(t.id==="basis"){S.config.tier_basis=t.value;return saveConfig()}
+});
+</script>
+<script>
+// Public values only. The Client Secret is never written here.
+window.AUDIT_CONFIG = {
+  boxClientId: "avf5frgucicodp3lt7gu1p7gdss8g69r",   // same Box app as the Commission Tracker
+  rootFolderId: "450104986886"                       // Box folder that holds one folder per job
+};
+</script>
+<script>
+"use strict";
+/* Web edition: sign in with Box, keep every job in its own Box folder.
+   Loaded after the desktop page's script; it replaces the calls to the local server. */
+(() => {    // own scope: the desktop page has functions with the same names
+const CFG = window.AUDIT_CONFIG;
+const API = CFG.apiUrl || "https://api.box.com/2.0";
+const UPLOAD = CFG.uploadUrl || "https://upload.box.com/api/2.0";
+const SETTINGS_DIR = "_Audit Settings";
+
+/* ---------- sign in (same way as the Commission Tracker web page) ----------
+   No server. The Client Secret is typed once and kept only in this browser. */
+const store = (k, v) => {
+  try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+  catch (e) { return null; }
+};
+const clientId = () => store("audit_cid") || CFG.boxClientId;
+const tokens = {
+  get: () => JSON.parse(store("audit_tokens") || "null"),
+  set: t => store("audit_tokens", t ? JSON.stringify(t) : null)
+};
+const redirectUri = () => location.origin + location.pathname;
+async function tokenRequest(form) {
+  const r = await fetch(`${CFG.tokenUrl || "https://api.box.com/oauth2/token"}`, {method: "POST",
+    body: new URLSearchParams({...form, client_id: clientId(), client_secret: store("audit_sec") || ""})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.access_token) throw new Error("Box sign-in failed: " + (d.error_description || d.error || r.status));
+  tokens.set({access: d.access_token, refresh: d.refresh_token});
+}
+function signIn() {
+  const state = crypto.randomUUID();
+  sessionStorage.setItem("box_state", state);
+  location.assign((CFG.authorizeUrl || "https://account.box.com/api/oauth2/authorize") + "?" +
+    new URLSearchParams({response_type: "code", client_id: clientId(), redirect_uri: redirectUri(), state}));
+}
+let refreshing = null;
+function refresh() {   // a Box refresh token works once, so only one refresh at a time
+  return refreshing || (refreshing = tokenRequest({grant_type: "refresh_token", refresh_token: tokens.get().refresh}).finally(() => refreshing = null));
+}
+
+/* ---------- Box ---------- */
+class BoxError extends Error { constructor(status, body) { super(body.message || ("Box error " + status)); this.status = status; this.body = body; } }
+async function box(url, options = {}, retry = true) {
+  if (!tokens.get()) throw new Error("Please sign in to Box again (reload the page).");
+  const r = await fetch(url, {...options, cache: "no-store", headers: {...options.headers, Authorization: "Bearer " + tokens.get().access}});
+  if (r.status === 401 && retry) {
+    try { await refresh(); } catch (e) { tokens.set(null); throw new Error("Your Box session ended. Reload the page and sign in again."); }
+    return box(url, options, false);
+  }
+  if (!r.ok) throw new BoxError(r.status, await r.json().catch(() => ({})));
+  return r;
+}
+const getJSON = async url => (await box(url)).json();
+async function list(folderId) {
+  const out = [];
+  for (let offset = 0; ; offset += 1000) {
+    const d = await getJSON(`${API}/folders/${folderId}/items?fields=id,type,name,etag&limit=1000&offset=${offset}`);
+    out.push(...d.entries);
+    if (out.length >= d.total_count || !d.entries.length) return out;
+  }
+}
+const conflictId = e => [].concat(e.body?.context_info?.conflicts || [])[0]?.id;
+const folderCache = {};
+async function folder(parent, name) {
+  const key = parent + "/" + name;
+  if (folderCache[key]) return folderCache[key];
+  let found = (await list(parent)).find(x => x.type === "folder" && x.name.toLowerCase() === name.toLowerCase())?.id;
+  if (!found) {
+    try {
+      found = (await (await box(`${API}/folders`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name, parent: {id: parent}})})).json()).id;
+    } catch (e) { if (e.status !== 409 || !conflictId(e)) throw e; found = conflictId(e); }
+  }
+  return folderCache[key] = found;
+}
+const findFile = async (parent, name) => (await list(parent)).find(x => x.type === "file" && x.name === name);
+const fileInfo = id => getJSON(`${API}/files/${id}?fields=id,name,etag`);
+const download = async id => new Uint8Array(await (await box(`${API}/files/${id}/content`)).arrayBuffer());
+const downloadText = async id => new TextDecoder().decode(await download(id));
+async function upload(parent, name, bytes, {id = null, etag = null} = {}) {
+  const form = new FormData();
+  form.append("attributes", JSON.stringify(id ? {name} : {name, parent: {id: parent}}));
+  form.append("file", new Blob([bytes]), name);
+  const r = await box(`${UPLOAD}/files/${id ? id + "/" : ""}content`, {method: "POST", body: form, headers: etag ? {"If-Match": etag} : {}});
+  return (await r.json()).entries[0];
+}
+/* a new file, or a new version of the file with the same name (for files nobody edits together) */
+async function put(parent, name, bytes) {
+  try { return await upload(parent, name, bytes); }
+  catch (e) { if (e.status !== 409 || !conflictId(e)) throw e; return upload(parent, name, bytes, {id: conflictId(e)}); }
+}
+const safeName = s => s.replace(/[\\/:*?"<>|]+/g, "_").trim().slice(0, 120);
+
+/* ---------- the Python side ---------- */
+let py, bridge, me = "";
+const toB64 = bytes => b64(bytes);
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function runPy(action, args) {
+  const r = JSON.parse(bridge.run(action, JSON.stringify(args)));
+  if (r.error !== undefined) throw new Error(r.error);
+  return r.ok;
+}
+async function startPython(progress) {
+  progress("Loading the calculation engine (first time can take a minute)…");
+  const base = CFG.pyodideUrl || "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+  await new Promise((ok, no) => { const s = document.createElement("script"); s.src = base + "pyodide.js"; s.onload = ok; s.onerror = () => no(new Error("Could not load Python.")); document.head.appendChild(s); });
+  py = await loadPyodide({indexURL: base});
+  await py.loadPackage("sqlite3").catch(() => {});
+  await py.loadPackage("pillow");
+  py.unpackArchive(await (await fetch("app.zip", {cache: "no-cache"})).arrayBuffer(), "zip", {extractDir: "/app"});
+  py.runPython("import sys, importlib; sys.path.insert(0, '/app'); importlib.invalidate_caches()");
+  bridge = py.pyimport("bridge");
+  bridge.boot();
+}
+
+/* ---------- shared settings ---------- */
+const settings = {id: null, etag: null, dir: null, text: ""};
+async function loadSettings() {
+  settings.dir = await folder(CFG.rootFolderId, SETTINGS_DIR);
+  let file = await findFile(settings.dir, "audit_settings.json");
+  if (!file) {
+    const text = bridge.get_settings();
+    try { file = await upload(settings.dir, "audit_settings.json", new TextEncoder().encode(text)); }
+    catch (e) { if (e.status !== 409) throw e; file = await findFile(settings.dir, "audit_settings.json"); }
+  }
+  settings.id = file.id;
+  await refreshSettings(true);
+}
+async function refreshSettings(force) {
+  const info = await fileInfo(settings.id);
+  if (!force && info.etag === settings.etag) return false;
+  bridge.put_settings(await downloadText(settings.id));
+  settings.etag = info.etag; settings.text = bridge.get_settings();
+  return true;
+}
+async function saveSettings() {
+  const text = bridge.get_settings();
+  if (text === settings.text) return;
+  try {
+    const f = await upload(settings.dir, "audit_settings.json", new TextEncoder().encode(text), {id: settings.id, etag: settings.etag});
+    settings.etag = f.etag; settings.text = text;
+  } catch (e) {
+    settings.etag = null;
+    if (e.status === 412) { await refreshSettings(true); throw new Error("Someone else changed Settings at the same time. Their version is shown now; please make your change again."); }
+    throw e;
+  }
+}
+
+/* ---------- jobs ---------- */
+let cur = null;    // the open job: {folder, audit, code, lid, id, etag, text, by, history}
+const lids = {};   // Box folder id -> number of that job in memory
+const jobCode = name => (name.match(/^[A-Za-z]{0,5}-?\d{4,}/) || [name])[0];
+const sameJob = (name, code) => {
+  const n = name.toLowerCase(), c = code.toLowerCase();
+  return n === c || [" ", "-", "_"].some(sep => n.startsWith(c + sep));
+};
+async function jobFolders() {
+  return (await list(CFG.rootFolderId)).filter(x => x.type === "folder" && !x.name.startsWith("_"))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+const asJobs = folders => folders.map(f => ({id: f.id, code: f.name, name: "", updated: ""}));
+const shownJob = () => { const v = JSON.parse(bridge.view(cur.lid)); v.id = cur.folder; return v; };
+
+async function readState() {
+  const info = await fileInfo(cur.id);
+  const data = JSON.parse(await downloadText(cur.id));
+  cur.lid = bridge.put_job(JSON.stringify(data.job), cur.lid || 0);
+  cur.etag = info.etag; cur.by = data.saved_by; cur.text = bridge.get_job(cur.lid);
+  await fetchPictures(data.job);
+}
+async function fetchPictures(job) {
+  for (const [pic, file] of Object.entries(job.box_pics || {}))
+    if (!bridge.has_picture(pic)) { try { bridge.add_picture(pic, toB64(await download(file))); } catch (e) { if (e.status !== 404) throw e; } }
+}
+async function readHistory() {
+  const name = `audit_history_${safeName(cur.code)}.json`;
+  const file = await findFile(cur.audit, name);
+  cur.history = file ? {id: file.id, etag: file.etag} : null;
+  bridge.set_history(file ? await downloadText(file.id) : "");
+}
+async function openJob(folderId, code, name) {
+  await refreshSettings();
+  const folders = await jobFolders(), f = folders.find(x => x.id === folderId);
+  if (!f) throw new Error("That job folder is no longer in Box.");
+  const audit = await folder(f.id, "Audit");
+  cur = {folder: f.id, audit, lid: lids[f.id] || 0, code: code || jobCode(f.name)};
+  const file = await findFile(audit, "audit_job.json");
+  if (file) { cur.id = file.id; await readState(); cur.code = JSON.parse(cur.text).code; }
+  else {
+    const made = runPy("job_new", {code: cur.code, name: name || ""});
+    cur.lid = made.job.id;
+    // the same code may already be in memory from before the file was deleted in Box
+    cur.lid = bridge.put_job(JSON.stringify({...JSON.parse(bridge.get_job(cur.lid)), ...blankJob(cur.code, name)}), cur.lid);
+    await writeState(true);
+  }
+  lids[f.id] = cur.lid;
+  await readHistory();
+}
+const blankJob = (code, name) => ({code, name: name || "", lines: [], cos: [], cogs: [], schedule: [], extra: {}, labor: {},
+  pl: {income: {}, cogs: {}, expense: {}}, rate_override: null, note: "", files: {}, seq: 0, pics: {}, box_pics: {}, box_files: {}, uid: crypto.randomUUID().replace(/-/g, "")});
+
+/* pictures first, so a saved job never points to a picture that is not in Box */
+async function pushPictures() {
+  const job = JSON.parse(bridge.get_job(cur.lid));
+  const missing = JSON.parse(bridge.pictures_of(cur.lid)).filter(p => !(job.box_pics || {})[p.id]);
+  if (!missing.length) return;
+  const dir = await folder(cur.audit, "02_Pictures");
+  job.box_pics = job.box_pics || {};
+  for (const p of missing) {
+    const bytes = fromB64(bridge.picture(p.id));
+    job.box_pics[p.id] = (await put(dir, safeName(`${p.name} ${p.id.slice(0, 6)}`) + (bytes[0] === 0x89 ? ".png" : ".jpg"), bytes)).id;
+  }
+  bridge.put_job(JSON.stringify(job), cur.lid);
+}
+async function writeState(isNew) {
+  await pushPictures();
+  const text = bridge.get_job(cur.lid);
+  if (!isNew && text === cur.text) return;
+  const body = new TextEncoder().encode(JSON.stringify({app: "audit_tool_job", saved_by: me, saved_at: new Date().toISOString(), job: JSON.parse(text)}));
+  try {
+    const f = isNew ? await upload(cur.audit, "audit_job.json", body)
+                    : await upload(cur.audit, "audit_job.json", body, {id: cur.id, etag: cur.etag});
+    cur.id = f.id; cur.etag = f.etag; cur.text = text; cur.by = me;
+  } catch (e) {
+    cur.etag = null;
+    if (e.status === 409 && isNew) { cur.id = conflictId(e); return readState(); }
+    if (e.status === 412) { await readState(); throw new Error(`${cur.by || "Someone else"} saved this job at the same time. Their version is shown now; please make your change again.`); }
+    cur.text = null;
+    try { await readState(); } catch (_) { /* offline: the next action reloads */ }
+    throw new Error("Your last change was not saved to Box: " + e.message);
+  }
+}
+/* before touching a job, take in what other people saved */
+async function catchUp() {
+  await refreshSettings();
+  if ((await fileInfo(cur.id)).etag !== cur.etag) {
+    await readState();
+    if (cur.by && cur.by !== me) toast(`Updated with changes saved by ${cur.by}.`);
+  }
+}
+async function writeHistory() {
+  const name = `audit_history_${safeName(cur.code)}.json`;
+  const body = new TextEncoder().encode(bridge.get_history());
+  const f = cur.history ? await upload(cur.audit, name, body, cur.history) : await upload(cur.audit, name, body);
+  cur.history = {id: f.id, etag: f.etag};
+}
+const historyState = () => { const d = runPy("init", {}); return {history: d.history, history_path: ""}; };
+
+/* ---------- source files ---------- */
+async function loadSource(kind, filename, bytes, store) {
+  const out = runPy("upload", {id: cur.lid, kind, filename, data: toB64(bytes)});   // fails here if unreadable
+  const file = await store();
+  const job = JSON.parse(bridge.get_job(cur.lid));
+  (job.box_files = job.box_files || {})[kind] = {id: file.id, etag: file.etag, name: filename};
+  bridge.put_job(JSON.stringify(job), cur.lid);
+  return out.message;
+}
+async function reloadSources() {
+  const known = JSON.parse(bridge.get_job(cur.lid)).box_files || {}, done = [];
+  for (const [kind, f] of Object.entries(known)) {
+    const info = await fileInfo(f.id).catch(e => { if (e.status === 404) return null; throw e; });
+    if (info && info.etag !== f.etag)
+      done.push(`${info.name}: ${await loadSource(kind, info.name, await download(f.id), async () => info)}`);
+  }
+  return done.length ? done.join(" ") : "No file in 01_Source has a newer version in Box.";
+}
+async function importHistory(data) {
+  const parts = JSON.parse(bridge.split_history(JSON.stringify(data)));
+  const open = cur, folders = await jobFolders();
+  let count = 0;
+  for (const [code, part] of Object.entries(parts)) {
+    let f = folders.find(x => sameJob(x.name, code));
+    if (!f) { f = {id: await folder(CFG.rootFolderId, safeName(code)), name: code}; folders.push(f); }
+    await openJob(f.id, code);
+    count += bridge.merge_history(JSON.stringify(part), JSON.parse(bridge.get_job(cur.lid)).uid);
+    await writeHistory();
+  }
+  await openJob(open.folder);
+  return count;
+}
+
+/* ---------- moving data from the desktop app ---------- */
+async function migrate(jobs, note) {
+  let added = 0, skipped = 0;
+  const folders = await jobFolders();
+  for (const {job, lid} of jobs) {
+    let f = folders.find(x => sameJob(x.name, job.code));
+    if (!f) { f = {id: await folder(CFG.rootFolderId, safeName(job.code)), name: job.code}; folders.push(f); }
+    const audit = await folder(f.id, "Audit");
+    if (await findFile(audit, "audit_job.json")) { skipped++; continue; }
+    cur = {folder: f.id, audit, lid, code: job.code};
+    delete job.paths; delete job.pic_files; delete job.box_pics; job.box_files = {};
+    bridge.put_job(JSON.stringify(job), lid);
+    await writeState(true);
+    added++;
+  }
+  cur = null;
+  return `${note} ${added} job(s) written to Box` + (skipped ? `, ${skipped} already in Box and left as they were.` : ".");
+}
+
+/* ---------- the same actions the desktop page asks its server for ---------- */
+const picURLs = {};
+window.picURL = function (id) {
+  if (!picURLs[id]) { const d = bridge.picture(id); if (d) picURLs[id] = URL.createObjectURL(new Blob([fromB64(d)])); }
+  return picURLs[id] || "";
+};
+async function web(action, args) {
+  if (action === "init") {
+    const d = runPy("init", {});
+    return {...d, jobs: asJobs(await jobFolders()), history: [], history_path: ""};
+  }
+  if (action === "quit") { tokens.set(null); return {}; }
+  if (action === "job_new") {
+    const code = args.code.trim();
+    if (!code) throw new Error("Job code is required.");
+    let f = (await jobFolders()).find(x => sameJob(x.name, code));
+    const existed = !!f;
+    if (!f) f = {id: await folder(CFG.rootFolderId, safeName(code))};
+    await openJob(f.id, code, args.name);
+    return {job: shownJob(), jobs: asJobs(await jobFolders()), config: runPy("init", {}).config, ...historyState(),
+            message: existed ? `Opened the Box folder of ${code}.` : `Created the Box folder ${code}.`};
+  }
+  if (action === "job_open") {
+    await openJob(String(args.id));
+    return {job: shownJob(), jobs: asJobs(await jobFolders()), config: runPy("init", {}).config, items: runPy("init", {}).items, ...historyState()};
+  }
+  if (action === "job_delete") {
+    if (cur) { await box(`${API}/files/${cur.id}`, {method: "DELETE"}); cur = null; }
+    return {jobs: asJobs(await jobFolders())};
+  }
+  if (action === "restore") {
+    const b = args.backup;
+    if (b.app !== "audit_tool") throw new Error("This is not an Audit Tool backup file.");
+    await refreshSettings();
+    for (const [id, data] of Object.entries(b.pictures || {})) bridge.add_picture(id, data);
+    bridge.put_settings(JSON.stringify({config: b.config, items: b.items}));
+    await saveSettings();
+    const message = await migrate(b.jobs.map(job => { delete job.id; job.uid = job.uid || crypto.randomUUID().replace(/-/g, ""); return {job, lid: bridge.put_job(JSON.stringify(job), 0)}; }), "Settings restored.");
+    const d = runPy("init", {});
+    return {jobs: asJobs(await jobFolders()), items: d.items, config: d.config, message};
+  }
+  if (["item_save", "item_delete", "config_save", "backup"].includes(action)) {
+    await refreshSettings();
+    const out = runPy(action, args);
+    if (action !== "backup") await saveSettings();
+    return out;
+  }
+  // everything else works on the open job
+  if (!cur) throw new Error("Open a job first.");
+  await catchUp();
+  args = {...args, id: cur.lid};
+  try { return await onJob(action, args); }
+  catch (e) { cur.etag = null; throw e; }    // whatever was not saved is read again from Box
+}
+async function onJob(action, args) {
+  if (action === "save") {
+    bridge.snapshot(cur.lid, args.label || "");
+    try { await writeState(); await writeHistory(); }
+    catch (e) { await readHistory(); throw e.status === 412 ? new Error("Someone else saved history at the same time. Please click Save again.") : e; }
+    return {job: shownJob(), ...historyState(), message: "Saved. The history file is in the job's Audit folder in Box."};
+  }
+  if (action === "history_export") return runPy(action, args);
+  if (action === "history_delete") {
+    runPy(action, args);
+    await writeHistory();
+    return historyState();
+  }
+  if (action === "history_import") {
+    const count = await importHistory(args.data);
+    return {job: shownJob(), jobs: asJobs(await jobFolders()), ...historyState(),
+            message: `${count} saved versions imported into their job folders.`};
+  }
+  let message = "";
+  if (action === "job_update" && args.code !== undefined && !sameJob(args.code.trim(), cur.code))
+    throw new Error("The job code is the Box folder of this job. To use another code, click + New job.");
+  if (action === "upload") {
+    const bytes = fromB64(args.data);
+    message = await loadSource(args.kind, args.filename, bytes,
+      async () => put(await folder(cur.audit, "01_Source"), args.filename, bytes));
+  } else if (action === "reload") {
+    message = await reloadSources();
+  } else if (action === "export") {
+    const out = runPy("export", args), dir = await folder(cur.audit, "03_Export");
+    await put(dir, safeName(out.filename), fromB64(out.data));
+    return {...out, message: "Also saved in Box (Audit / 03_Export)."};
+  } else {
+    const before = JSON.parse(bridge.get_job(cur.lid));
+    message = runPy(action, args).message || "";
+    if (action === "history_open") {   // an old version keeps today's links to the files in Box
+      const job = JSON.parse(bridge.get_job(cur.lid));
+      job.box_pics = {...job.box_pics, ...before.box_pics};
+      job.box_files = {...job.box_files, ...before.box_files};
+      bridge.put_job(JSON.stringify(job), cur.lid);
+    }
+  }
+  await saveSettings();
+  await writeState();
+  if (action === "history_open") await writeHistory();   // it saved the state from before
+  return {job: shownJob(), config: runPy("init", {}).config, ...historyState(), message};
+}
+
+/* replace the desktop page's server calls; one at a time, as before */
+call = function (action, args = {}) {
+  const p = queue.then(async () => {
+    document.body.classList.add("busy");
+    try { return await web(action, args); }
+    finally { document.body.classList.remove("busy"); }
+  });
+  queue = p.catch(() => {});
+  return p;
+};
+/* clicking a file box chooses a file: a web page has no file paths */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-browse]");
+  if (b) { e.stopImmediatePropagation(); b.parentElement.querySelector("input[data-file]").click(); }
+}, true);
+
+/* ---------- start ---------- */
+function panel(html) { document.querySelector("#main").innerHTML = `<div class="card"><h3>Audit Tool</h3>${html}</div>`; }
+function setup() {
+  panel(`<p>First time on this browser: paste the <b>Client Secret</b> of the Box app. It is kept only in this browser and is sent only to Box.</p>
+    <p>Box app Client ID<br><input id="cid" size="50" autocomplete="off" value="${esc(clientId())}"></p>
+    <p>Box app Client Secret<br><input id="sec" size="50" type="password" autocomplete="off"></p>
+    <button class="main" id="savesec">Save</button>`);
+  document.querySelector("#savesec").onclick = () => {
+    const secret = document.querySelector("#sec").value.trim();
+    if (!secret) return;
+    store("audit_cid", document.querySelector("#cid").value.trim()); store("audit_sec", secret); start();
+  };
+}
+function forgetLink() {
+  const a = document.createElement("a");
+  a.href = "#"; a.textContent = "Forget the Box secret on this browser"; a.style.cssText = "display:block;margin-top:12px;font-size:12px";
+  a.onclick = e => { e.preventDefault(); store("audit_sec", null); tokens.set(null); setup(); };
+  document.querySelector("#main .card").appendChild(a);
+}
+async function start() {
+  document.querySelector("#quit").textContent = "Sign out";
+  const params = new URLSearchParams(location.search);
+  try {
+    if (!store("audit_sec")) return setup();
+    if (params.get("code")) {
+      const ok = params.get("state") === sessionStorage.getItem("box_state");
+      history.replaceState(null, "", location.pathname);
+      if (!ok) throw new Error("Sign-in could not be checked. Please try again.");
+      await tokenRequest({grant_type: "authorization_code", code: params.get("code"), redirect_uri: redirectUri()});
+    }
+    if (!tokens.get()) {
+      panel(`<p>Sign in with your company Box account.</p><button class="main" id="signin">Sign in with Box</button>`);
+      document.querySelector("#signin").onclick = signIn;
+      forgetLink();
+      return;
+    }
+    panel("<p id='step'>Connecting to Box…</p>");
+    const who = await getJSON(`${API}/users/me?fields=name,login`);
+    me = who.name || who.login;
+    await startPython(t => { const s = document.querySelector("#step"); if (s) s.textContent = t; });
+    await loadSettings();
+    S = await call("init"); render();
+    if (!S.items.length) toast("No cost items yet: Settings → Backup → Restore, and choose the backup from the desktop app.");
+  } catch (e) {
+    panel(`<p style="color:#b3261e">${esc(e.message)}</p><button class="main" id="signin">Sign in again</button>`);
+    document.querySelector("#signin").onclick = () => { tokens.set(null); signIn(); };
+    forgetLink();
+  }
+}
+start();
+})();
+</script></body></html>
