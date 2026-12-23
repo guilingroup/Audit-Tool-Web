@@ -719,6 +719,30 @@ async function readHistory() {
   cur.history = file ? {id: file.id, etag: file.etag} : null;
   bridge.set_history(file ? await downloadText(file.id) : "");
 }
+/* A job whose P&L table is not yet the file's own layout reads its saved P&L file again:
+   the one chosen for the job, else the newest P&L workbook in 01_Source or in the job folder. */
+async function readSavedPL() {
+  const job = JSON.parse(bridge.get_job(cur.lid));
+  if (((job.pl || {}).rows || []).length) return;
+  const files = async id => (await getJSON(`${API}/folders/${id}/items?fields=id,type,name,etag,modified_at&limit=1000`)).entries;
+  const isPL = f => f.type === "file" && /\.xlsx?$/i.test(f.name) && /profitability|p\s*&\s*l|^pl\b/i.test(f.name);
+  const newest = list => list.filter(isPL).sort((a, b) => String(b.modified_at).localeCompare(String(a.modified_at)));
+  try {
+    let found = [];
+    const chosen = (job.box_files || {}).pl;
+    if (chosen) found = [await fileInfo(chosen.id).catch(e => { if (e.status === 404) return null; throw e; })].filter(Boolean);
+    if (!found.length) {
+      const source = (await files(cur.audit)).find(x => x.type === "folder" && x.name.toLowerCase() === "01_source");
+      if (source) found = newest(await files(source.id));
+      if (!found.length) found = newest(await files(cur.folder));
+    }
+    if (!found.length) return;
+    const f = found[0];
+    await loadSource("pl", f.name, await download(f.id), async () => f);
+    await writeState();
+    toast(`P&L read from ${f.name}.`);
+  } catch (e) { toast("The saved P&L file could not be read: " + e.message, true); }
+}
 async function openJob(folderId, code, name) {
   await refreshSettings();
   const folders = await jobFolders(), f = folders.find(x => x.id === folderId);
@@ -735,6 +759,7 @@ async function openJob(folderId, code, name) {
     await writeState(true);
   }
   lids[f.id] = cur.lid;
+  await readSavedPL();
   await readHistory();
 }
 const blankJob = (code, name) => ({code, name: name || "", lines: [], cos: [], cogs: [], schedule: [], extra: {}, labor: {},
