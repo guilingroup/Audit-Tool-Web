@@ -21,6 +21,8 @@ main{padding:12px 14px}
 .ftab:hover .fpop,.ftab:has(:focus-visible) .fpop{visibility:visible;opacity:1;transition-delay:0s}
 .kpi{min-width:120px}.kpi span{display:block;color:#66728a;font-size:11px}.kpi b{font-size:17px}
 nav button{border-radius:6px 6px 0 0;border-bottom:0}nav button.on{background:#1f3864;color:#fff}
+.scroll.full{max-height:none!important}
+.tall .scroll{max-height:calc(100vh - 190px)}
 .scroll{overflow:auto;max-height:64vh;border:1px solid #cfd6e0;background:#fff}
 table{border-collapse:separate;border-spacing:0;width:max-content}
 th,td{border-right:1px solid #e2e6ee;border-bottom:1px solid #e2e6ee;padding:4px 6px;white-space:nowrap;text-align:left;vertical-align:top}
@@ -142,7 +144,8 @@ function renderJob(){
       <button data-browse="${k}" title="${esc(p?p.path:"")}">${l}<small>${esc(J.files[k]||"click to choose file")}${bad?` – ${p.state} on disk`:""}</small></button>
       <label class="up" title="Load without remembering the path">upload<input type="file" accept=".xls,.xlsx" data-file="${k}" hidden></label></div>`}).join("")}
     <button data-do="reload" title="Read the files again from their saved paths">↻ Reload files</button>`;
-  $("#main").innerHTML=`
+  // file boxes, job fields and totals belong to Working only; the other tabs give the room to their table
+  const head=tab!=="working"?"":`
   ${need?`<div class="card row files">${files}</div>`:""}
   <div class="card row">
     ${need?"":`<div class="ftab"><button class="${bad?"bad":""}">📁 Files ${loaded}/${KINDS.length}${bad?" ⚠":""} ▾</button><div class="fpop"><div class="row files">${files}</div></div></div>`}
@@ -156,9 +159,11 @@ function renderJob(){
     <label class="kpi"><span>Commission rate % (${s.rate_override==null?"auto":"typed by you"})</span>
       <input data-job="rate_override" size="6" value="${s.rate==null?"":+(s.rate*100).toFixed(2)}"></label>
     <input data-job="note" placeholder="Summary note" value="${esc(J.note)}" style="flex:1;min-width:220px">
-  </div>
+  </div>`;
+  $("#main").innerHTML=`
+  ${head}
   <nav>${[["working",`Working${miss?` (${miss} to fill)`:""}`],["co","Change orders"],["labor","Direct labor"],["mat","Materials"],["pl","P&L"]].map(([k,l])=>`<button data-tab="${k}" class="${tab===k?"on":""}">${l}</button>`).join(" ")}</nav>
-  <div class="card">${({working,co,labor,mat,pl})[tab]()}</div>`;
+  <div class="card ${tab==="working"?"":"tall"}">${({working,co,labor,mat,pl})[tab]()}</div>`;
 }
 const STICK={B:[30,180],C:[210,220]};
 function working(){
@@ -328,6 +333,11 @@ async function savePicker(){
 }
 function pl(){
   const p=J.pl;
+  if(p.rows.length){
+    const b=(x,t)=>x.total?`<b>${t}</b>`:t;
+    return p.title.map(t=>`<div style="text-align:center"><b>${esc(t)}</b></div>`).join("")+
+      table(["Item","Total"],p.rows.map(x=>`<tr><td style="padding-left:${6+x.level*18}px">${b(x,esc(x.label))}</td><td class="n">${b(x,money(x.value))}</td></tr>`).join("")).replace('class="scroll"','class="scroll full"');
+  }
   const block=(sec,title,total)=>`<tr><td colspan="2"><b>${title}</b></td></tr>`+p[sec].map(x=>`<tr><td>${esc(x.label)}</td><td><input type="text" data-pl="${sec}" data-label="${esc(x.label)}" value="${x.value??""}" placeholder="type amount" style="text-align:right;${x.edited?"background:#f4b183":x.value==null?"background:#ffff99":""}" ${x.label==="Other COGS accounts"?"disabled":""}></td></tr>`).join("")+`<tr><td><b>Total ${title}</b></td><td class="n"><b>${money(total)}</b></td></tr>`;
   return table(["Item","Amount"],block("income","Income",p.total_income)+block("cogs","Cost of Goods Sold",p.total_cogs)+block("expense","Expenses",p.total_expense)+
     `<tr><td><b>Gross Profit</b></td><td class="n"><b>${money(p.gross)}</b></td></tr><tr><td><b>Net Income</b></td><td class="n"><b>${money(p.net)}</b></td></tr>`)+
