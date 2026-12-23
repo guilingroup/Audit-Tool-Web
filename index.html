@@ -6,7 +6,7 @@ body{margin:0;font:13px Arial,sans-serif;color:#1b2333;background:#f4f6f9}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#1f3864;color:#fff;padding:8px 14px}
 header b{font-size:16px;margin-right:12px}
 button,select,input{font:inherit;padding:5px 9px;border:1px solid #b8c0cc;border-radius:5px;background:#fff;color:#1b2333}
-button{cursor:pointer}button.main{background:#2f6fde;border-color:#2f6fde;color:#fff}
+button{cursor:pointer}button:disabled,input:disabled,select:disabled{opacity:.45;cursor:default}button.main{background:#2f6fde;border-color:#2f6fde;color:#fff}
 .sp{flex:1}
 main{padding:12px 14px}
 .card{background:#fff;border:1px solid #dde2ea;border-radius:8px;padding:10px 12px;margin-bottom:10px}
@@ -124,7 +124,7 @@ function keepScroll(fn){
 }
 function render(){if($("#gallery").open)drawGallery();keepScroll(()=>{
   $("#jobsel").innerHTML=`<option value="">— choose a job —</option>`+S.jobs.map(j=>
-    `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}</option>`).join("");
+    `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}${j.done?" (done)":""}</option>`).join("");
   $("#export").disabled=!J; $("#save").disabled=!J;
   $("#histbtn").textContent=page==="history"?"← Back to job":"History";
   $("#settings").textContent=page==="settings"?"← Back to job":"⚙ Settings";
@@ -132,7 +132,14 @@ function render(){if($("#gallery").open)drawGallery();keepScroll(()=>{
   if(page==="history") return renderHistory();
   if(!J){$("#main").innerHTML=`<div class="card"><h3>Start</h3>Click <b>+ New job</b>, enter the job code (for example GC268058), then add the files for that job.</div>`;return}
   renderJob();
+  if(J.done)lockJob();
 })}
+// a done job: everything stays readable (tabs, search, filters, pictures) but nothing can be changed
+function lockJob(){
+  document.querySelectorAll("#main input,#main select,#main button[data-do]:not([data-do=undone]),#main button[data-browse]").forEach(x=>{
+    if(x.id!=="q"&&x.id!=="issues"&&x.id!=="allcols")x.disabled=true});
+  document.querySelectorAll("#main td.pick .pk").forEach(x=>x.remove());
+}
 
 const KINDS=[["estimate","1. Estimate Report"],["change_orders","2. Change Orders"],["drilldown","3. Transaction drilldown"],["schedule","4. Schedule (optional)"],["pl","5. P&L (optional)"]];
 function renderJob(){
@@ -151,7 +158,7 @@ function renderJob(){
     ${need?"":`<div class="ftab"><button class="${bad?"bad":""}">📁 Files ${loaded}/${KINDS.length}${bad?" ⚠":""} ▾</button><div class="fpop"><div class="row files">${files}</div></div></div>`}
     <label>Job code <input data-job="code" value="${esc(J.code)}"></label>
     <label>Name <input data-job="name" value="${esc(J.name)}" size="30"></label>
-    <span class="sp"></span><button data-do="deljob">Delete job</button>
+    <span class="sp"></span>${J.done?`<b>✔ Audit done${J.done.by?" – "+esc(J.done.by):""}</b><button data-do="undone">Unfinish - Unblock</button>`:`<button class="main" data-do="done">Job Audit Done</button>`}
   </div>
   <div class="card row">
     ${[["Audit cost (Cost)",money(J.totals.AF)],["Client price",money(J.totals.V)],["Sale man",pct(s.sale_man)],["Final",pct(s.final)],
@@ -250,6 +257,7 @@ function drawGallery(){
   }
   const box=$("#gallery"), y=box.scrollTop;
   $("#gbody").innerHTML=html; box.scrollTop=y;
+  if(J.done)$("#gbody").querySelectorAll('[data-g="remove"],[data-g="add"]').forEach(x=>x.remove());
 }
 const savePics=pics=>act("row_pics",{line:G.line,pics});
 $("#gallery").addEventListener("change",e=>{
@@ -278,6 +286,7 @@ function openViewer(keys){
   v.dataset.keys=keys.join("\n");
   v.innerHTML=`<button id="vclose" title="Close (Esc)" aria-label="Close">✕</button>`+list.map(m=>`<h3>${esc(m.date)} – ${esc(m.name)} ${esc(m.num)} – ${money(m.amount)}</h3>`+
     m.pics.map((p,i)=>`<div>${esc(m.pic_files[i]||"Kept inside the tool only (no file path)")}</div><img src="${picURL(p)}"><button data-unpic="${p}" data-key="${esc(m.key)}">Delete this picture</button>`).join("")).join("");
+  if(J.done)v.querySelectorAll("[data-unpic]").forEach(x=>x.remove());
   if(!v.open)v.showModal();
 }
 document.addEventListener("paste",async e=>{
@@ -293,6 +302,7 @@ document.addEventListener("paste",async e=>{
 
 /* ---------- pick invoices for one row ---------- */
 function openPicker(line){
+  if(J.done)return toast("This job is marked done. Click Unfinish - Unblock first.",true);
   const r=J.rows.find(x=>x.id===line);
   const list=J.materials.map(m=>({m,mine:r.picked[m.key],free:Math.round((m.remaining+(r.picked[m.key]||0))*100)/100}))
     .filter(x=>x.mine!=null||x.free!==0);
@@ -382,7 +392,8 @@ function renderSettings(){
     ${table([...IF.map(f=>f[1]),""],itemRow({})+list.map(itemRow).join(""))}`,
   backup:()=>`<div class="row"><button data-do="backup">Export backup</button><label>Restore: <input type="file" id="restore" accept=".json"></label></div>`};
   $("#main").innerHTML=`<nav>${tabs.map(([k,l])=>`<button data-stab="${k}" class="${stab===k?"on":""}">${l}</button>`).join(" ")}</nav>
-    <div class="card">${body[stab]()}</div>`;
+    <div class="card">${body[stab]()}</div>
+    ${J?`<div class="card row"><span>Open job: <b>${esc(J.code)}</b>${J.done?" (done – unblock it before deleting)":""}</span><span class="sp"></span><button data-do="deljob" ${J.done?"disabled":""}>Delete job</button></div>`:""}`;
 }
 function saveConfig(){act("config_save",{config:S.config})}
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
@@ -415,7 +426,9 @@ document.addEventListener("click",async e=>{
   if(d==="reset")act("line_reset",{line});
   if(d==="addline"){q="";onlyIssues=false;await act("line_add");const b=document.querySelector(".scroll");b.scrollTop=b.scrollHeight}
   if(d==="refresh")act("refresh_prices");
-  if(d==="deljob"&&confirm(`Delete the audit of ${J.code} (all edits)? Only audit_job.json goes to the Box trash; the job folder and files stay.`)){const r=await call("job_delete",{id:J.id});S.jobs=r.jobs;J=null;render()}
+  if(d==="deljob"&&confirm(`Delete the audit of ${J.code} (all edits)? Only audit_job.json goes to the Box trash; the job folder and files stay.`)){const r=await call("job_delete",{id:J.id});S.jobs=r.jobs;J=null;page="job";render()}
+  if(d==="done"&&confirm(`Mark the audit of ${J.code} as DONE? Nothing in this job can be changed until you click Unfinish - Unblock.`))act("job_done",{done:true});
+  if(d==="undone"&&confirm(`Unblock ${J.code} so it can be edited again?`))act("job_done",{done:false});
   if(d==="sched")act("schedule_add",{assigned:$("#s_name").value,days:$("#s_days").value});
   if(d==="pladd")act("pl",{section:$("#pl_sec").value,label:$("#pl_label").value,value:$("#pl_value").value});
   if(d==="additem"){const item={};t.closest("tr").querySelectorAll("[data-k]").forEach(i=>item[i.dataset.k]=i.value);item.cost=item.cost.replace(/[$,]/g,"");act("item_save",{item})}
@@ -436,6 +449,7 @@ document.addEventListener("click",async e=>{
 });
 function editCell(td){
   if(td.querySelector("input"))return;
+  if(J.done)return toast("This job is marked done. Click Unfinish - Unblock first.",true);
   const {line,col}=td.dataset, row=J.rows.find(r=>r.id===line); if(row.deleted)return;
   const old=row.v[col]??"";
   const i=document.createElement("input");i.type="text";i.value=old;td.textContent="";td.appendChild(i);i.focus();i.select();
@@ -699,7 +713,22 @@ async function jobFolders() {
   return (await list(CFG.rootFolderId)).filter(x => x.type === "folder" && !x.name.startsWith("_"))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
-const asJobs = folders => folders.map(f => ({id: f.id, code: f.name, name: "", updated: ""}));
+async function readDone() {
+  const file = await findFile(settings.dir, "audit_done.json");
+  return {file, map: file ? JSON.parse(await downloadText(file.id)) : {}};
+}
+async function markDone(folderId, done, retry = true) {
+  const {file, map} = await readDone();
+  if (!!map[folderId] === done) return;
+  if (done) map[folderId] = true; else delete map[folderId];
+  const body = new TextEncoder().encode(JSON.stringify(map));
+  try { await upload(settings.dir, "audit_done.json", body, file ? {id: file.id, etag: file.etag} : {}); }
+  catch (e) { if (!retry || ![409, 412].includes(e.status)) throw e; return markDone(folderId, done, false); }
+}
+async function jobList() {
+  const [folders, {map}] = await Promise.all([jobFolders(), readDone()]);
+  return folders.map(f => ({id: f.id, code: f.name, name: "", updated: "", done: !!map[f.id]}));
+}
 const shownJob = () => { const v = JSON.parse(bridge.view(cur.lid)); v.id = cur.folder; return v; };
 
 async function readState() {
@@ -723,7 +752,7 @@ async function readHistory() {
    the one chosen for the job, else the newest P&L workbook in 01_Source or in the job folder. */
 async function readSavedPL() {
   const job = JSON.parse(bridge.get_job(cur.lid));
-  if (((job.pl || {}).rows || []).length) return;
+  if (job.done || ((job.pl || {}).rows || []).length) return;
   const files = async id => (await getJSON(`${API}/folders/${id}/items?fields=id,type,name,etag,modified_at&limit=1000`)).entries;
   const isPL = f => f.type === "file" && /\.xlsx?$/i.test(f.name) && /profitability|p\s*&\s*l|^pl\b/i.test(f.name);
   const newest = list => list.filter(isPL).sort((a, b) => String(b.modified_at).localeCompare(String(a.modified_at)));
@@ -873,7 +902,7 @@ window.picURL = function (id) {
 async function web(action, args) {
   if (action === "init") {
     const d = runPy("init", {});
-    return {...d, jobs: asJobs(await jobFolders()), history: [], history_path: ""};
+    return {...d, jobs: await jobList(), history: [], history_path: ""};
   }
   if (action === "quit") { tokens.set(null); return {}; }
   if (action === "job_new") {
@@ -883,16 +912,22 @@ async function web(action, args) {
     const existed = !!f;
     if (!f) f = {id: await folder(CFG.rootFolderId, safeName(code))};
     await openJob(f.id, code, args.name);
-    return {job: shownJob(), jobs: asJobs(await jobFolders()), config: runPy("init", {}).config, ...historyState(),
+    await markDone(cur.folder, !!shownJob().done);
+    return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, ...historyState(),
             message: existed ? `Opened the Box folder of ${code}.` : `Created the Box folder ${code}.`};
   }
   if (action === "job_open") {
     await openJob(String(args.id));
-    return {job: shownJob(), jobs: asJobs(await jobFolders()), config: runPy("init", {}).config, items: runPy("init", {}).items, ...historyState()};
+    await markDone(cur.folder, !!shownJob().done);
+    return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, items: runPy("init", {}).items, ...historyState()};
   }
   if (action === "job_delete") {
+    if (cur) {
+      await catchUp();
+      if (JSON.parse(bridge.get_job(cur.lid)).done) throw new Error("This job is marked done. Click Unfinish - Unblock first.");
+    }
     if (cur) { await box(`${API}/files/${cur.id}`, {method: "DELETE"}); cur = null; }
-    return {jobs: asJobs(await jobFolders())};
+    return {jobs: await jobList()};
   }
   if (action === "restore") {
     const b = args.backup;
@@ -903,7 +938,7 @@ async function web(action, args) {
     await saveSettings();
     const message = await migrate(b.jobs.map(job => { delete job.id; job.uid = job.uid || crypto.randomUUID().replace(/-/g, ""); return {job, lid: bridge.put_job(JSON.stringify(job), 0)}; }), "Settings restored.");
     const d = runPy("init", {});
-    return {jobs: asJobs(await jobFolders()), items: d.items, config: d.config, message};
+    return {jobs: await jobList(), items: d.items, config: d.config, message};
   }
   if (["item_save", "item_delete", "config_save", "backup"].includes(action)) {
     await refreshSettings();
@@ -914,7 +949,7 @@ async function web(action, args) {
   // everything else works on the open job
   if (!cur) throw new Error("Open a job first.");
   await catchUp();
-  args = {...args, id: cur.lid};
+  args = {...args, id: cur.lid, by: me};
   try { return await onJob(action, args); }
   catch (e) { cur.etag = null; throw e; }    // whatever was not saved is read again from Box
 }
@@ -933,7 +968,7 @@ async function onJob(action, args) {
   }
   if (action === "history_import") {
     const count = await importHistory(args.data);
-    return {job: shownJob(), jobs: asJobs(await jobFolders()), ...historyState(),
+    return {job: shownJob(), jobs: await jobList(), ...historyState(),
             message: `${count} saved versions imported into their job folders.`};
   }
   let message = "";
@@ -961,6 +996,10 @@ async function onJob(action, args) {
   }
   await saveSettings();
   await writeState();
+  if (action === "job_done") {
+    await markDone(cur.folder, !!args.done);
+    return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, ...historyState(), message};
+  }
   if (action === "history_open") await writeHistory();   // it saved the state from before
   return {job: shownJob(), config: runPy("init", {}).config, ...historyState(), message};
 }
