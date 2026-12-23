@@ -49,6 +49,17 @@ h3{margin:4px 0 8px}
 #viewer{width:auto;max-width:calc(100vw - 130px);max-height:94vh}
 #vclose{position:fixed;top:14px;right:14px;width:42px;height:42px;padding:0;border-radius:50%;font-size:20px;line-height:1;background:#fff;color:#1f2a3d;box-shadow:0 2px 10px rgba(0,0,0,.35);z-index:5}
 #viewer img{display:block;max-width:100%;margin:8px 0;border:1px solid #cfd6e0}
+button.notelink{border:0;background:none;padding:0;text-align:left;color:#2f6fde;text-decoration:underline;font:inherit;cursor:pointer}
+.gbtn{padding:0 5px;margin-right:4px}
+.gal{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.tile{position:relative;width:150px;height:120px;border:1px solid #cfd6e0;border-radius:8px;overflow:hidden;background:#f4f6fa}
+.tile img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.tile .gx{position:absolute;top:4px;right:4px;width:28px;height:28px;padding:0;border-radius:50%;background:#fff;color:#1f2a3d}
+.tile input{position:absolute;top:6px;left:6px;width:20px;height:20px;margin:0}
+.tile.add{border-style:dashed;font-size:15px;cursor:pointer}
+#gallery{width:min(720px,94vw);max-height:92vh}
+#gbody .big{display:block;max-width:100%;margin:8px auto}
+.item{border-top:1px solid #e2e6ee;padding:8px 0}
 td.pick{cursor:pointer}.pk{color:#2f6fde}
 dialog{border:1px solid #9aa6b8;border-radius:10px;padding:14px 16px;width:min(1100px,94vw)}dialog::backdrop{background:rgba(20,30,50,.45)}
 .card:has(#hpath),label.up{display:none}
@@ -68,6 +79,7 @@ body.busy{cursor:progress}body.busy header::after{content:'Working with Box…';
 <main id="main"></main>
 <dialog id="picker"></dialog>
 <dialog id="viewer"></dialog>
+<dialog id="gallery"><div id="gbody"></div></dialog>
 <div id="msg"></div>
 <script>
 "use strict";
@@ -84,7 +96,7 @@ const NUM=new Set("K M N O R S U V W X Z AA AB AD AE AF".split(" "));
 const money=x=>x==null||x===""?"":Number(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=x=>x==null?"–":(x*100).toFixed(2)+"%";
 
-function toast(t,err){const m=$("#msg");($("#viewer").open?$("#viewer"):$("#picker").open?$("#picker"):document.body).appendChild(m);m.textContent=t;m.className=err?"err":"";m.style.display="block";
+function toast(t,err){const m=$("#msg");($("#gallery").open?$("#gallery"):$("#viewer").open?$("#viewer"):$("#picker").open?$("#picker"):document.body).appendChild(m);m.textContent=t;m.className=err?"err":"";m.style.display="block";
   clearTimeout(toast.t);toast.t=setTimeout(()=>m.style.display="none",err?8000:3500)}
 
 // requests run one after another so fast typing cannot overwrite itself
@@ -108,7 +120,7 @@ function keepScroll(fn){
   document.querySelectorAll(".scroll").forEach((b,i)=>{if(boxes[i]){b.scrollLeft=boxes[i][0];b.scrollTop=boxes[i][1]}});
   window.scrollTo(0,y);
 }
-function render(){keepScroll(()=>{
+function render(){if($("#gallery").open)drawGallery();keepScroll(()=>{
   $("#jobsel").innerHTML=`<option value="">— choose a job —</option>`+S.jobs.map(j=>
     `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}</option>`).join("");
   $("#export").disabled=!J; $("#save").disabled=!J;
@@ -160,7 +172,7 @@ function working(){
       const pick=c==="AD"&&!r.deleted&&r.src!=="add"&&J.materials.length;
       const shot=c==="AD"?eye(Object.keys(r.picked)):"";
       return `<td class="${cls}${pick?" pick":""}" ${st(c)}data-line="${r.id}" data-col="${c}" title="${esc(v)}">${shot}${NUM.has(c)?money(v):esc(v)}${pick?' <span class="pk">▾</span>':""}</td>`+after(c,x=>`<td class="n ${x[3]==="it"?"au":"es"}">${ratio(r.v,x[1],x[2])}</td>`)}).join("")}
-    <td class="note">${esc(r.note)}${(r.edited.length||r.chosen||Object.keys(r.picked).length)&&r.src!=="manual"?` <button data-line="${r.id}" data-do="reset" style="padding:0 5px">undo</button>`:""}</td>
+    <td class="note"><button class="gbtn" data-gal="${r.id}" title="Pictures of this row">🖼${r.pics.length?" "+r.pics.length:""}</button>${r.note?`<button class="notelink" data-gal="${r.id}">${esc(r.note)}</button>`:""}${(r.edited.length||r.chosen||Object.keys(r.picked).length)&&r.src!=="manual"?` <button data-line="${r.id}" data-do="reset" style="padding:0 5px">undo</button>`:""}</td>
     <td><input type="text" data-line="${r.id}" data-memo value="${esc(r.memo)}" style="min-width:180px"></td></tr>`).join("");
   const foot=cols.map(([c])=>`<td class="n ${STICK[c]?"st":""}" ${st(c)}>${c in J.totals?money(J.totals[c]):c==="C"?"TOTAL":""}</td>`+after(c,x=>`<td class="n">${ratio(J.totals,x[1],x[2])}</td>`)).join("");
   return `<div class="row" style="margin-bottom:8px">
@@ -200,6 +212,60 @@ const thumbs=m=>m.pics.map(p=>`<img class="thumb" src="${picURL(p)}" data-view="
 const eye=keys=>{const k=keys.filter(k=>J.materials.some(m=>m.key===k&&m.pics.length));
   return k.length?`<button class="eye" data-view="${esc(k.join("\n"))}" title="View picture">🖼</button>`:""};
 
+/* ---------- pictures of one row ---------- */
+let G=null;   // {job, line, view: "list"|"add"|"big", group, sel:Set, open:Set, big}
+const GROUPS={"50400":"Supplies & materials","50100":"Cabinet","50600":"Sub contractor","50200":"Direct labor"};
+function openGallery(line){
+  G={job:J.id,line,view:"list",group:"",sel:new Set(),open:new Set(),big:null};
+  drawGallery(); $("#gallery").showModal();
+}
+function drawGallery(){
+  const r=J&&G&&J.id===G.job&&J.rows.find(x=>x.id===G.line);
+  if(!r){$("#gallery").close();return}
+  const head=t=>`<div class="row"><h3>${esc(t)}</h3><span class="sp"></span><button data-g="close" aria-label="Close">✕</button></div>`;
+  const name=((r.v.B||"")+" "+(r.v.C||"")).trim();
+  let html;
+  if(G.view==="big") html=head(name)+`<img class="big" src="${picURL(G.big)}"><button data-g="back">← Back</button>`;
+  else if(G.view==="list") html=head("Pictures – "+name)+`<div class="gal">${r.pics.map(p=>
+      `<div class="tile"><img src="${picURL(p)}" data-g="big" data-pic="${p}"><button class="gx" data-g="remove" data-pic="${p}" title="Remove from this row" aria-label="Remove from this row">✕</button></div>`).join("")}
+      <button class="tile add" data-g="add">+ Add</button></div>${r.pics.length?"":"<p>No picture on this row yet.</p>"}`;
+  else{
+    const codes=[...new Set(J.materials.map(m=>m.code))];
+    if(!codes.includes(G.group))G.group=codes[0]||"";
+    const rank=m=>(m.key in r.picked?0:2)+(m.pics.length?0:1);
+    const items=J.materials.filter(m=>m.code===G.group).sort((a,b)=>rank(a)-rank(b));
+    html=head("Add pictures – "+name)+
+      `<div class="row">${codes.map(c=>`<button data-g="group" data-code="${c}" class="${c===G.group?"main":""}">${esc(GROUPS[c]||"Other "+c)}</button>`).join("")}</div>`+
+      (items.map(m=>{const n=m.pics.filter(p=>G.sel.has(p)).length;
+        return `<div class="item"><button data-g="item" data-key="${esc(m.key)}">${G.open.has(m.key)?"▾":"▸"} ${esc(m.date)} – ${esc(m.name)} ${esc(m.num)} – ${money(m.amount)}</button> <small>${m.pics.length} picture(s)${n?`, ${n} ticked`:""}${m.key in r.picked?" · used in this row":""}</small>`+
+          (G.open.has(m.key)?`<div><small>${esc(m.desc)}</small></div><div class="gal">${m.pics.map(p=>
+            `<label class="tile"><img src="${picURL(p)}" style="cursor:pointer"><input type="checkbox" data-gsel="${p}" ${G.sel.has(p)?"checked":""}></label>`).join("")}</div>
+            <div class="paste" tabindex="0" data-paste="${esc(m.key)}">Click here, then Ctrl+V</div>`:"")+`</div>`}).join("")||"<p>No material transactions yet. Add the Transaction drilldown file.</p>")+
+      `<div class="row" style="margin-top:10px"><span class="sp"></span><button data-g="back">Cancel</button><button class="main" data-g="done">Done (${G.sel.size})</button></div>`;
+  }
+  const box=$("#gallery"), y=box.scrollTop;
+  $("#gbody").innerHTML=html; box.scrollTop=y;
+}
+const savePics=pics=>act("row_pics",{line:G.line,pics});
+$("#gallery").addEventListener("change",e=>{
+  const p=e.target.dataset.gsel; if(!p)return;
+  e.target.checked?G.sel.add(p):G.sel.delete(p); drawGallery();
+});
+$("#gallery").addEventListener("click",async e=>{
+  const t=e.target.closest("[data-g]"); if(!t)return;
+  const r=J.rows.find(x=>x.id===G.line), g=t.dataset.g;
+  if(g==="close")return $("#gallery").close();
+  if(g==="remove")return savePics(r.pics.filter(p=>p!==t.dataset.pic));
+  if(g==="big"){G.view="big";G.big=t.dataset.pic}
+  if(g==="back")G.view="list";
+  if(g==="add"){G.view="add";G.sel=new Set(r.pics);G.open=new Set(J.materials.filter(m=>m.pics.some(p=>G.sel.has(p))||m.key in r.picked).map(m=>m.key));
+    const first=J.materials.find(m=>G.open.has(m.key));G.group=first?first.code:""}
+  if(g==="group")G.group=t.dataset.code;
+  if(g==="item")G.open.has(t.dataset.key)?G.open.delete(t.dataset.key):G.open.add(t.dataset.key);
+  if(g==="done"){G.view="list";return savePics([...G.sel])}
+  drawGallery();
+});
+
 /* ---------- screenshots ---------- */
 function openViewer(keys){
   const list=J.materials.filter(m=>keys.includes(m.key)&&m.pics.length), v=$("#viewer");
@@ -214,8 +280,9 @@ document.addEventListener("paste",async e=>{
   e.preventDefault();
   const item=[...e.clipboardData.items].find(i=>i.type.startsWith("image/"));
   if(!item)return toast("The clipboard has no picture. Take a screenshot (Windows + Shift + S) first.",true);
-  const key=box.dataset.paste;
+  const key=box.dataset.paste, pics=()=>(J.materials.find(m=>m.key===key)||{pics:[]}).pics, before=new Set(pics());
   await act("pic_add",{key,data:b64(await item.getAsFile().arrayBuffer())});
+  if($("#gallery").open&&G.view==="add"){pics().forEach(p=>{if(!before.has(p))G.sel.add(p)});drawGallery()}
   const again=[...document.querySelectorAll(".paste")].find(x=>x.dataset.paste===key); if(again)again.focus({preventScroll:true});
 });
 
@@ -314,7 +381,8 @@ const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=3
 document.addEventListener("click",async e=>{
   if(e.target.id==="viewer"){const v=e.target,b=v.getBoundingClientRect();   // a click on the dark area around the frame closes it
     if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)v.close();return}
-  const t=e.target.closest("button,td.e,img.thumb"); if(!t)return;
+  const t=e.target.closest("button,td.e,img.thumb"); if(!t||t.closest("#gallery"))return;
+  if(t.dataset.gal)return openGallery(t.dataset.gal);
   if(t.dataset.view!=null)return openViewer(t.dataset.view.split("\n"));
   if(t.id==="vclose")return $("#viewer").close();
   if(t.dataset.unpic){if(!confirm("Delete this picture from the job? An image file already saved in your folder stays there."))return;
