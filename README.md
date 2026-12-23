@@ -10,7 +10,7 @@ Folder gốc (rootFolderId)
 │   └─ Audit/
 │       ├─ 01_Source/            file Excel đã nạp
 │       ├─ 02_Pictures/          ảnh hoá đơn đã dán
-│       ├─ 03_Export/            Final GC268100.xlsx
+│       ├─ 03_Export/            Final GC268100.xlsx (Detail), Final GC268100 - Sale.xlsx
 │       ├─ audit_job.json        trạng thái hiện tại của job
 │       └─ audit_history_GC268100.json   tạo khi bấm Save
 └─ _Audit Settings/audit_settings.json   cost items, nhân viên, commission (dùng chung)

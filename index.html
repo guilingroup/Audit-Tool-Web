@@ -74,7 +74,8 @@ body.busy{cursor:progress}body.busy header::after{content:'Working with Box…';
   <span class="sp"></span>
   <button id="save" class="main">💾 Save</button>
   <button id="histbtn">History</button>
-  <button id="export" class="main">Export Final (.xlsx)</button>
+  <button id="export" class="main">Export Detail (.xlsx)</button>
+  <button id="exportsale" class="main">Export to Sale (.xlsx)</button>
   <button id="settings">⚙ Settings</button>
   <button id="quit">⏻ Quit</button>
 </header>
@@ -122,10 +123,12 @@ function keepScroll(fn){
   document.querySelectorAll(".scroll").forEach((b,i)=>{if(boxes[i]){b.scrollLeft=boxes[i][0];b.scrollTop=boxes[i][1]}});
   window.scrollTo(0,y);
 }
+// "(done 12/23/2026, 1:49 PM)" in this computer's time
+const doneLabel=d=>!d?"":d.at?` (done ${new Date(d.at).toLocaleString("en-US",{month:"2-digit",day:"2-digit",year:"numeric",hour:"numeric",minute:"2-digit"})})`:" (done)";
 function render(){if($("#gallery").open)drawGallery();keepScroll(()=>{
   $("#jobsel").innerHTML=`<option value="">— choose a job —</option>`+S.jobs.map(j=>
-    `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}${j.done?" (done)":""}</option>`).join("");
-  $("#export").disabled=!J; $("#save").disabled=!J;
+    `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}${doneLabel(j.done)}</option>`).join("");
+  $("#export").disabled=$("#exportsale").disabled=!J; $("#save").disabled=!J;
   $("#histbtn").textContent=page==="history"?"← Back to job":"History";
   $("#settings").textContent=page==="settings"?"← Back to job":"⚙ Settings";
   if(page==="settings") return renderSettings();
@@ -420,7 +423,7 @@ document.addEventListener("click",async e=>{
   if(t.id==="save"){const label=prompt("Note for this version (optional):","");if(label===null)return;return act("save",{label})}
   if(t.dataset.browse){const kind=t.dataset.browse,path=await browse("excel");if(path)act("load_path",{kind,path});return}
   if(t.id==="quit"){await call("quit");document.body.innerHTML="<p style='padding:30px'>Audit Tool closed. You can close this tab.</p>";return}
-  if(t.id==="export"){const d=await act("export");if(d){download(d.filename,new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))]));toast("Saved "+d.filename+" to your Downloads folder")}return}
+  if(t.id==="export"||t.id==="exportsale"){const d=await act("export",{sale:t.id==="exportsale"});if(d){download(d.filename,new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))]));toast("Saved "+d.filename+" to your Downloads folder")}return}
   const d=t.dataset.do, line=t.dataset.line;
   if(d==="delline"||d==="restore")act("line_delete",{line});
   if(d==="reset")act("line_reset",{line});
@@ -580,8 +583,8 @@ async function tokenRequest(form) {
   const r = await fetch(`${CFG.tokenUrl || "https://api.box.com/oauth2/token"}`, {method: "POST",
     body: new URLSearchParams({...form, client_id: clientId(), client_secret: store("audit_sec") || ""})});
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || !d.access_token) throw new Error("Box sign-in failed: " + (d.error_description || d.error || r.status));
-  tokens.set({access: d.access_token, refresh: d.refresh_token});
+  if (!r.ok || !d.access_token) throw Object.assign(new Error("Box sign-in failed: " + (d.error_description || d.error || r.status)), {status: r.status});
+  tokens.set({access: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000});
 }
 function signIn() {
   const state = crypto.randomUUID();
@@ -589,20 +592,42 @@ function signIn() {
   location.assign((CFG.authorizeUrl || "https://account.box.com/api/oauth2/authorize") + "?" +
     new URLSearchParams({response_type: "code", client_id: clientId(), redirect_uri: redirectUri(), state}));
 }
+/* A Box access token lasts about one hour. A refresh token works once, so only one refresh at a time,
+   also between two tabs of this page (they share the tokens). */
+const ENDED = "Your Box session ended. Reload the page and sign in again.";
+const oneAtATime = fn => navigator.locks ? navigator.locks.request("audit_refresh", fn) : fn();
 let refreshing = null;
-function refresh() {   // a Box refresh token works once, so only one refresh at a time
-  return refreshing || (refreshing = tokenRequest({grant_type: "refresh_token", refresh_token: tokens.get().refresh}).finally(() => refreshing = null));
+function refresh(used) {   // used = the access token that stopped working (or is about to)
+  return refreshing || (refreshing = oneAtATime(async () => {
+    const t = tokens.get();
+    if (!t) throw new Error(ENDED);
+    if (t.access !== used) return;     // another request or tab already renewed it
+    try { await tokenRequest({grant_type: "refresh_token", refresh_token: t.refresh}); }
+    catch (e) {
+      if (e.status === 400 || e.status === 401) { tokens.set(null); throw new Error(ENDED); }
+      throw new Error("Could not reach Box. Check the internet connection and try again.");   // stay signed in
+    }
+  }).finally(() => refreshing = null));
 }
 
 /* ---------- Box ---------- */
 class BoxError extends Error { constructor(status, body) { super(body.message || ("Box error " + status)); this.status = status; this.body = body; } }
 async function box(url, options = {}, retry = true) {
-  if (!tokens.get()) throw new Error("Please sign in to Box again (reload the page).");
-  const r = await fetch(url, {...options, cache: "no-store", headers: {...options.headers, Authorization: "Bearer " + tokens.get().access}});
-  if (r.status === 401 && retry) {
-    try { await refresh(); } catch (e) { tokens.set(null); throw new Error("Your Box session ended. Reload the page and sign in again."); }
+  let t = tokens.get();
+  if (!t) throw new Error("Please sign in to Box again (reload the page).");
+  if (retry && t.expires && Date.now() > t.expires - 5 * 60000) {   // renew before it runs out
+    await refresh(t.access);
+    t = tokens.get();
+  }
+  let r;
+  try { r = await fetch(url, {...options, cache: "no-store", headers: {...options.headers, Authorization: "Bearer " + t.access}}); }
+  catch (e) {
+    // Box sends its "token expired" answer without CORS headers, so the browser only reports "Failed to fetch"
+    if (!retry) throw new Error("Could not reach Box. Check the internet connection and try again.");
+    await refresh(t.access);
     return box(url, options, false);
   }
+  if (r.status === 401 && retry) { await refresh(t.access); return box(url, options, false); }
   if (!r.ok) throw new BoxError(r.status, await r.json().catch(() => ({})));
   return r;
 }
@@ -717,17 +742,30 @@ async function readDone() {
   const file = await findFile(settings.dir, "audit_done.json");
   return {file, map: file ? JSON.parse(await downloadText(file.id)) : {}};
 }
+/* done = the job's {at, by} when it is marked done, else null. audit_done.json: folder id -> {at, by} */
 async function markDone(folderId, done, retry = true) {
   const {file, map} = await readDone();
-  if (!!map[folderId] === done) return;
-  if (done) map[folderId] = true; else delete map[folderId];
+  if (done ? map[folderId]?.at === done.at : !map[folderId]) return;
+  if (done) map[folderId] = {at: done.at, by: done.by}; else delete map[folderId];
   const body = new TextEncoder().encode(JSON.stringify(map));
   try { await upload(settings.dir, "audit_done.json", body, file ? {id: file.id, etag: file.etag} : {}); }
   catch (e) { if (!retry || ![409, 412].includes(e.status)) throw e; return markDone(folderId, done, false); }
 }
+/* jobs marked done before the list kept the time: take it once from each job's own file */
+async function addDoneTimes(folders, map) {
+  for (const f of folders.filter(f => map[f.id] === true)) {
+    try {
+      const audit = (await list(f.id)).find(x => x.type === "folder" && x.name.toLowerCase() === "audit");
+      const file = audit && await findFile(audit.id, "audit_job.json");
+      const done = file && JSON.parse(await downloadText(file.id)).job.done;
+      if (done?.at) { map[f.id] = {at: done.at, by: done.by}; await markDone(f.id, done); }
+    } catch (e) { console.warn("No done time for " + f.name, e); }
+  }
+}
 async function jobList() {
   const [folders, {map}] = await Promise.all([jobFolders(), readDone()]);
-  return folders.map(f => ({id: f.id, code: f.name, name: "", updated: "", done: !!map[f.id]}));
+  await addDoneTimes(folders, map);
+  return folders.map(f => ({id: f.id, code: f.name, name: "", updated: "", done: map[f.id] || false}));
 }
 const shownJob = () => { const v = JSON.parse(bridge.view(cur.lid)); v.id = cur.folder; return v; };
 
@@ -912,13 +950,13 @@ async function web(action, args) {
     const existed = !!f;
     if (!f) f = {id: await folder(CFG.rootFolderId, safeName(code))};
     await openJob(f.id, code, args.name);
-    await markDone(cur.folder, !!shownJob().done);
+    await markDone(cur.folder, shownJob().done);
     return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, ...historyState(),
             message: existed ? `Opened the Box folder of ${code}.` : `Created the Box folder ${code}.`};
   }
   if (action === "job_open") {
     await openJob(String(args.id));
-    await markDone(cur.folder, !!shownJob().done);
+    await markDone(cur.folder, shownJob().done);
     return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, items: runPy("init", {}).items, ...historyState()};
   }
   if (action === "job_delete") {
@@ -997,7 +1035,7 @@ async function onJob(action, args) {
   await saveSettings();
   await writeState();
   if (action === "job_done") {
-    await markDone(cur.folder, !!args.done);
+    await markDone(cur.folder, shownJob().done);
     return {job: shownJob(), jobs: await jobList(), config: runPy("init", {}).config, ...historyState(), message};
   }
   if (action === "history_open") await writeHistory();   // it saved the state from before
