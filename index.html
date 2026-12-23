@@ -5,6 +5,8 @@
 body{margin:0;font:13px Arial,sans-serif;color:#1b2333;background:#f4f6f9}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#1f3864;color:#fff;padding:8px 14px}
 header b{font-size:16px;margin-right:12px}
+.drop{position:relative}#exportmenu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;width:max-content;min-width:100%;padding:4px;background:#fff;border:1px solid #9aa6b8;border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.25)}
+#exportmenu button{display:block;width:100%;border:0;text-align:left;padding:7px 12px}#exportmenu button:hover{background:#dbe7ff}
 button,select,input{font:inherit;padding:5px 9px;border:1px solid #b8c0cc;border-radius:5px;background:#fff;color:#1b2333}
 button{cursor:pointer}button:disabled,input:disabled,select:disabled{opacity:.45;cursor:default}button.main{background:#2f6fde;border-color:#2f6fde;color:#fff}
 .sp{flex:1}
@@ -74,8 +76,13 @@ body.busy{cursor:progress}body.busy header::after{content:'Working with Box…';
   <span class="sp"></span>
   <button id="save" class="main">💾 Save</button>
   <button id="histbtn">History</button>
-  <button id="export" class="main">Export Detail (.xlsx)</button>
-  <button id="exportsale" class="main">Export to Sale (.xlsx)</button>
+  <span class="drop">
+    <button id="exportbtn" class="main" aria-haspopup="true">Export Final ▾</button>
+    <div id="exportmenu" hidden>
+      <button id="export">Export Detail (.xlsx)</button>
+      <button id="exportsale">Export to Sale (.xlsx)</button>
+    </div>
+  </span>
   <button id="settings">⚙ Settings</button>
   <button id="quit">⏻ Quit</button>
 </header>
@@ -128,7 +135,7 @@ const doneLabel=d=>!d?"":d.at?` (done ${new Date(d.at).toLocaleString("en-US",{m
 function render(){if($("#gallery").open)drawGallery();keepScroll(()=>{
   $("#jobsel").innerHTML=`<option value="">— choose a job —</option>`+S.jobs.map(j=>
     `<option value="${j.id}" ${J&&J.id===j.id?"selected":""}>${esc(j.code)}${j.name?" – "+esc(j.name):""}${S.jobs.filter(x=>x.code.trim().toLowerCase()===j.code.trim().toLowerCase()).length>1?` (duplicate, last changed ${esc(j.updated.replace("T"," "))})`:""}${doneLabel(j.done)}</option>`).join("");
-  $("#export").disabled=$("#exportsale").disabled=!J; $("#save").disabled=!J;
+  $("#exportbtn").disabled=!J; $("#save").disabled=!J;
   $("#histbtn").textContent=page==="history"?"← Back to job":"History";
   $("#settings").textContent=page==="settings"?"← Back to job":"⚙ Settings";
   if(page==="settings") return renderSettings();
@@ -402,6 +409,9 @@ function saveConfig(){act("config_save",{config:S.config})}
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)};
 
+// Export Final ▾ opens its two choices; any other click, or Esc, closes them
+document.addEventListener("click",e=>{const m=$("#exportmenu");m.hidden=e.target.id!=="exportbtn"||!m.hidden});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")$("#exportmenu").hidden=true});
 document.addEventListener("click",async e=>{
   if(e.target.id==="viewer"){const v=e.target,b=v.getBoundingClientRect();   // a click on the dark area around the frame closes it
     if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)v.close();return}
