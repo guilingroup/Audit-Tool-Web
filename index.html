@@ -15,6 +15,10 @@ main{padding:12px 14px}
 .fc.done{border-style:solid;border-color:#4a9d5b;background:#eef8f0}.fc.bad{border-color:#e0b400;background:#fff8d6}
 .fc button{border:0;background:none;text-align:left;padding:6px 10px 2px}.up{font-size:11px;color:#2f6fde;cursor:pointer;padding:0 10px 4px;align-self:flex-end}
 .files small{display:block;color:#66728a;max-width:230px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* file boxes: hidden behind the Files button, shown while the mouse (or keyboard focus) is on it */
+.ftab{position:relative}.ftab>button.bad{border-color:#e0b400;background:#fff8d6}
+.fpop{position:absolute;left:0;top:100%;z-index:20;width:max-content;max-width:calc(100vw - 60px);padding:10px 12px;background:#fff;border:1px solid #9aa6b8;border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.25);visibility:hidden;opacity:0;transition:opacity .15s .25s,visibility 0s .4s}
+.ftab:hover .fpop,.ftab:has(:focus-visible) .fpop{visibility:visible;opacity:1;transition-delay:0s}
 .kpi{min-width:120px}.kpi span{display:block;color:#66728a;font-size:11px}.kpi b{font-size:17px}
 nav button{border-radius:6px 6px 0 0;border-bottom:0}nav button.on{background:#1f3864;color:#fff}
 .scroll{overflow:auto;max-height:64vh;border:1px solid #cfd6e0;background:#fff}
@@ -42,7 +46,9 @@ h3{margin:4px 0 8px}
 #sug{position:fixed;z-index:50;width:560px;max-width:96vw;overflow:auto;background:#fff;border:1px solid #9aa6b8;border-radius:8px;box-shadow:0 8px 24px rgba(20,30,50,.25)}
 #sug .opt{display:flex;gap:8px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #eef0f4}#sug .opt:hover,#sug .opt.on{background:#dbe7ff}
 #sug .opt b{flex:0 0 210px}#sug .opt span{flex:1}#sug em{font-style:normal;font-weight:700}#sug .none{padding:8px 10px;color:#667}
-#viewer{width:auto;max-width:96vw;max-height:94vh}#viewer img{display:block;max-width:100%;margin:8px 0;border:1px solid #cfd6e0}
+#viewer{width:auto;max-width:calc(100vw - 130px);max-height:94vh}
+#vclose{position:fixed;top:14px;right:14px;width:42px;height:42px;padding:0;border-radius:50%;font-size:20px;line-height:1;background:#fff;color:#1f2a3d;box-shadow:0 2px 10px rgba(0,0,0,.35);z-index:5}
+#viewer img{display:block;max-width:100%;margin:8px 0;border:1px solid #cfd6e0}
 td.pick{cursor:pointer}.pk{color:#2f6fde}
 dialog{border:1px solid #9aa6b8;border-radius:10px;padding:14px 16px;width:min(1100px,94vw)}dialog::backdrop{background:rgba(20,30,50,.45)}
 .card:has(#hpath),label.up{display:none}
@@ -118,16 +124,20 @@ const KINDS=[["estimate","1. Estimate Report"],["change_orders","2. Change Order
 function renderJob(){
   const s=J.summary;
   const miss=J.rows.reduce((n,r)=>n+r.missing.length,0);
+  const loaded=KINDS.filter(([k])=>J.files[k]).length, bad=KINDS.some(([k])=>J.paths[k]&&J.paths[k].state!=="ok");
+  const need=["estimate","change_orders","drilldown"].some(k=>!J.files[k]);   // the file boxes stay visible until these are in
+  const files=`${KINDS.map(([k,l])=>{const p=J.paths[k],bad=p&&p.state!=="ok";return `<div class="fc ${J.files[k]?"done":""} ${bad?"bad":""}">
+      <button data-browse="${k}" title="${esc(p?p.path:"")}">${l}<small>${esc(J.files[k]||"click to choose file")}${bad?` – ${p.state} on disk`:""}</small></button>
+      <label class="up" title="Load without remembering the path">upload<input type="file" accept=".xls,.xlsx" data-file="${k}" hidden></label></div>`}).join("")}
+    <button data-do="reload" title="Read the files again from their saved paths">↻ Reload files</button>`;
   $("#main").innerHTML=`
+  ${need?`<div class="card row files">${files}</div>`:""}
   <div class="card row">
+    ${need?"":`<div class="ftab"><button class="${bad?"bad":""}">📁 Files ${loaded}/${KINDS.length}${bad?" ⚠":""} ▾</button><div class="fpop"><div class="row files">${files}</div></div></div>`}
     <label>Job code <input data-job="code" value="${esc(J.code)}"></label>
     <label>Name <input data-job="name" value="${esc(J.name)}" size="30"></label>
     <span class="sp"></span><button data-do="deljob">Delete job</button>
   </div>
-  <div class="card row files">${KINDS.map(([k,l])=>{const p=J.paths[k],bad=p&&p.state!=="ok";return `<div class="fc ${J.files[k]?"done":""} ${bad?"bad":""}">
-      <button data-browse="${k}" title="${esc(p?p.path:"")}">${l}<small>${esc(J.files[k]||"click to choose file")}${bad?` – ${p.state} on disk`:""}</small></button>
-      <label class="up" title="Load without remembering the path">upload<input type="file" accept=".xls,.xlsx" data-file="${k}" hidden></label></div>`}).join("")}
-    <button data-do="reload" title="Read the files again from their saved paths">↻ Reload files</button></div>
   <div class="card row">
     ${[["Audit cost (Cost)",money(J.totals.AF)],["Client price",money(J.totals.V)],["Sale man",pct(s.sale_man)],["Final",pct(s.final)],
        ["Gross profit",money(s.gross)||"enter P&L"],["% Gross",pct(s.gross_pct)],["Net profit",money(s.net)||"enter P&L"]].map(([a,b])=>`<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join("")}
@@ -181,10 +191,9 @@ function mat(){
   if(!rows.length) return "No material transactions yet. Add the Transaction drilldown file.";
   const total=rows.filter(t=>t.include&&t.code==="50400").reduce((a,t)=>a+t.remaining,0);
   const names=t=>Object.entries(t.rows).map(([id,a])=>{const r=J.rows.find(x=>x.id===id);return esc(r.v.C||r.v.B)+" ("+money(a)+")"}).join("<br>");
-  return `<p>To give an invoice to a row, click that row's <b>Actual cost</b> cell in Working. What is left of a <b>50400</b> invoice goes to <b>Material other cost</b>, unless you untick it here. Other accounts count only when you give them to a row. Payroll lines (50200) are listed at the bottom and are counted in <b>Direct labor</b>. <b>Material other cost: ${money(total)}</b></p>`+
+  return `<p>To give an invoice to a row, click that row's <b>Actual cost</b> cell in Working. What is left of a <b>50400</b> invoice goes to <b>Material other cost</b>, unless you untick it here. Other accounts count only when you give them to a row. Payroll lines (50200) can be given to a row the same way; giving them to a row does not change <b>Direct Labor Add</b>. <b>Material other cost: ${money(total)}</b></p>`+
   table(["In other cost","Account","Date","Num","Vendor","Description","Amount","Assigned","Remaining","Assigned to","Picture"],rows.map(t=>`<tr><td>${t.code==="50400"?`<input type="checkbox" data-cogs="${t.index}" ${t.include?"checked":""}>`:"–"}</td><td>${esc(acct(t))}</td><td>${esc(t.date)}</td><td>${esc(t.num)}</td><td>${esc(t.name)}</td><td>${esc(t.desc)}</td><td class="n">${money(t.amount)}</td><td class="n">${money(t.assigned)}</td><td class="n"><b>${money(t.remaining)}</b></td><td>${names(t)}</td><td>${thumbs(t)}<div class="paste" tabindex="0" data-paste="${esc(t.key)}">Click here, then Ctrl+V</div></td></tr>`).join("")+
-    J.payroll.map(t=>`<tr style="color:#667"><td>–</td><td>${esc(acct(t))}</td><td>${esc(t.date)}</td><td>${esc(t.num)}</td><td>${esc(t.name)}</td><td>${esc(t.desc)}</td><td class="n">${money(t.amount)}</td><td></td><td></td><td>Counted in Direct labor</td><td></td></tr>`).join("")+
-    `<tr><td colspan="6"><b>Total of the drilldown file (${rows.length+J.payroll.length} lines)</b></td><td class="n"><b>${money([...rows,...J.payroll].reduce((a,t)=>a+t.amount,0))}</b></td><td colspan="4"></td></tr>`);
+    `<tr><td colspan="6"><b>Total of the drilldown file (${rows.length} lines)</b></td><td class="n"><b>${money(rows.reduce((a,t)=>a+t.amount,0))}</b></td><td colspan="4"></td></tr>`);
 }
 
 const thumbs=m=>m.pics.map(p=>`<img class="thumb" src="${picURL(p)}" data-view="${esc(m.key)}" title="Click to view">`).join("");
@@ -196,7 +205,7 @@ function openViewer(keys){
   const list=J.materials.filter(m=>keys.includes(m.key)&&m.pics.length), v=$("#viewer");
   if(!list.length){v.close();return}
   v.dataset.keys=keys.join("\n");
-  v.innerHTML=`<div class="row"><span class="sp"></span><button id="vclose">Close</button></div>`+list.map(m=>`<h3>${esc(m.date)} – ${esc(m.name)} ${esc(m.num)} – ${money(m.amount)}</h3>`+
+  v.innerHTML=`<button id="vclose" title="Close (Esc)" aria-label="Close">✕</button>`+list.map(m=>`<h3>${esc(m.date)} – ${esc(m.name)} ${esc(m.num)} – ${money(m.amount)}</h3>`+
     m.pics.map((p,i)=>`<div>${esc(m.pic_files[i]||"Kept inside the tool only (no file path)")}</div><img src="${picURL(p)}"><button data-unpic="${p}" data-key="${esc(m.key)}">Delete this picture</button>`).join("")).join("");
   if(!v.open)v.showModal();
 }
@@ -219,9 +228,10 @@ function openPicker(line){
   dlg.dataset.line=line;
   document.body.appendChild($("#msg"));
   dlg.innerHTML=`<h3>Actual cost – ${esc(r.v.B||"")} ${esc(r.v.C||"")}</h3>
-    <input id="pq" placeholder="Search vendor, number, description" size="40">
-    <div class="scroll" style="max-height:52vh;margin:8px 0"><table><thead><tr><th></th><th>Date</th><th>Vendor</th><th>Num</th><th>Description</th><th>Available</th><th>Use amount</th><th>Left after</th></tr></thead><tbody>
-    ${list.map(({m,mine,free})=>`<tr data-key="${esc(m.key)}" data-free="${free}"><td><input type="checkbox" class="on" ${mine!=null?"checked":""}></td><td>${esc(m.date)}</td><td>${eye([m.key])}${esc(m.name)}${m.code==="50400"?"":` <small>(${esc(acct(m))})</small>`}</td><td>${esc(m.num)}</td><td style="white-space:normal;max-width:260px">${esc(m.desc)}</td><td class="n">${money(free)}</td><td><input type="text" class="amt" size="10" value="${mine??""}" style="text-align:right"></td><td class="n left"></td></tr>`).join("")||`<tr><td colspan="8">Nothing left to assign.</td></tr>`}
+    <select id="pkind"><option value="">Material + labor</option><option value="mat">Material / other</option><option value="lab">Labor (50200)</option></select>
+    <input id="pq" placeholder="Search vendor, employee, number, description" size="40">
+    <div class="scroll" style="max-height:52vh;margin:8px 0"><table><thead><tr><th></th><th>Date</th><th>Vendor / employee</th><th>Num</th><th>Description</th><th>Available</th><th>Use amount</th><th>Left after</th></tr></thead><tbody>
+    ${list.map(({m,mine,free})=>`<tr data-key="${esc(m.key)}" data-kind="${m.code==="50200"?"lab":"mat"}" data-free="${free}"><td><input type="checkbox" class="on" ${mine!=null?"checked":""}></td><td>${esc(m.date)}</td><td>${eye([m.key])}${esc(m.name)}${m.code==="50400"?"":` <small>(${esc(acct(m))})</small>`}</td><td>${esc(m.num)}</td><td style="white-space:normal;max-width:260px">${esc(m.desc)}</td><td class="n">${money(free)}</td><td><input type="text" class="amt" size="10" value="${mine??""}" style="text-align:right"></td><td class="n left"></td></tr>`).join("")||`<tr><td colspan="8">Nothing left to assign.</td></tr>`}
     </tbody></table></div>
     <p><b>Selected: <span id="psum"></span></b></p>
     <p>Or type an amount that is not from an invoice (replaces the selection): <input id="ptyped" size="12" value="${r.edited.includes("AD")?r.v.AD:""}"></p>
@@ -302,6 +312,8 @@ function download(name,blob){const a=document.createElement("a");a.href=URL.crea
 const b64=buf=>{let s="";const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)};
 
 document.addEventListener("click",async e=>{
+  if(e.target.id==="viewer"){const v=e.target,b=v.getBoundingClientRect();   // a click on the dark area around the frame closes it
+    if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)v.close();return}
   const t=e.target.closest("button,td.e,img.thumb"); if(!t)return;
   if(t.dataset.view!=null)return openViewer(t.dataset.view.split("\n"));
   if(t.id==="vclose")return $("#viewer").close();
@@ -407,7 +419,7 @@ function suggest(input,row,choose){
 }
 document.addEventListener("input",e=>{
   if(e.target.closest("#picker")){
-    if(e.target.id==="pq"){const v=e.target.value.toLowerCase();document.querySelectorAll("#picker tr[data-key]").forEach(tr=>tr.hidden=!tr.textContent.toLowerCase().includes(v))}
+    if(e.target.id==="pq"||e.target.id==="pkind"){const v=$("#pq").value.toLowerCase(),k=$("#pkind").value;document.querySelectorAll("#picker tr[data-key]").forEach(tr=>tr.hidden=(k&&tr.dataset.kind!==k)||!tr.textContent.toLowerCase().includes(v))}
     else if(e.target.id!=="ptyped")pickerEvent(e.target);
     return}
   if(e.target.id==="q"||e.target.id==="iq"){
